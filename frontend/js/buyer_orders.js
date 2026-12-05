@@ -97,6 +97,20 @@ let totalBuyerOrdersPages = 1;
 let currentBuyerOrdersStatus = '';
 let pendingBuyerOrderActionHandler = null;
 let isBuyerOrderActionSubmitting = false;
+let activeConfirmModalSeq = 0;
+
+function ensureOrderActionModalAlert() {
+  if (!orderActionModal) return null;
+  let alertEl = document.getElementById('orderActionModalAlert');
+  if (!alertEl && orderActionModalMessage && orderActionModalMessage.parentElement) {
+    alertEl = document.createElement('div');
+    alertEl.id = 'orderActionModalAlert';
+    alertEl.className = 'modal-alert hidden';
+    alertEl.setAttribute('role', 'alert');
+    orderActionModalMessage.parentElement.insertBefore(alertEl, orderActionModalMessage);
+  }
+  return alertEl;
+}
 
 // Crop Taxonomy & Emojis
 function getCropEmoji(cropName) {
@@ -439,9 +453,22 @@ function updateBuyerOrdersPagination() {
 }
 
 window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
+  const matchedOrder = currentBuyerOrders.find((o) => (o.order_id || o.id) === orderId);
+  const initialBreach = Boolean(matchedOrder && matchedOrder.temperature_breach);
+  const maxAllowedStr = matchedOrder && matchedOrder.max_temperature_celsius !== null && matchedOrder.max_temperature_celsius !== undefined
+    ? `${parseFloat(matchedOrder.max_temperature_celsius).toFixed(1)}°C`
+    : null;
+
+  const initialWarning = initialBreach
+    ? `Cold-Chain Breach Warning: Temperature readings exceeded the allowed limit${maxAllowedStr ? ` (${maxAllowedStr})` : ''}. Review before releasing escrow funds — you may Dispute instead.`
+    : '';
+
+  const modalSeq = ++activeConfirmModalSeq;
+
   openBuyerOrderActionModal({
     title: 'Confirm Delivery & Release Escrow',
     message: `Confirm delivery of order ${orderNumber}? Escrow funds will be released to the farmer.`,
+    warningMessage: initialWarning,
     confirmLabel: 'Confirm',
     confirmClass: 'btn small',
     onAction: async () => {
@@ -466,11 +493,45 @@ window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
       }
     }
   });
+
+  // Live check temperature summary for exact breach metrics while modal is open
+  fetch(`${API_BASE_URL}/logistics/orders/${orderId}/temperature`, {
+    method: 'GET',
+    headers: getAuthHeaders()
+  })
+    .then((resp) => (resp.ok ? resp.json().catch(() => null) : null))
+    .then((resData) => {
+      if (modalSeq !== activeConfirmModalSeq || !orderActionModal || orderActionModal.classList.contains('hidden')) {
+        return;
+      }
+      const alertEl = ensureOrderActionModalAlert();
+      if (!alertEl || !resData || !resData.success || !resData.data) return;
+
+      const t = resData.data;
+      if (t.breach) {
+        const peak = t.max_c !== null && t.max_c !== undefined ? `${parseFloat(t.max_c).toFixed(1)}°C` : 'above limit';
+        const limit = t.max_temperature_celsius !== null && t.max_temperature_celsius !== undefined
+          ? `${parseFloat(t.max_temperature_celsius).toFixed(1)}°C`
+          : '—';
+        alertEl.textContent = `Cold-Chain Breach Warning: Peak recorded temperature ${peak} exceeded allowed limit ${limit} (${t.reading_count ?? 0} reading${t.reading_count === 1 ? '' : 's'}). Review before releasing escrow funds.`;
+        alertEl.classList.remove('hidden');
+      } else {
+        alertEl.textContent = '';
+        alertEl.classList.add('hidden');
+      }
+    })
+    .catch(() => {});
 };
 
 function closeBuyerOrderActionModal() {
   if (!orderActionModal) return;
+  activeConfirmModalSeq += 1;
   orderActionModal.classList.add('hidden');
+  const alertEl = document.getElementById('orderActionModalAlert');
+  if (alertEl) {
+    alertEl.textContent = '';
+    alertEl.classList.add('hidden');
+  }
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = 'Confirm';
@@ -480,13 +541,25 @@ function closeBuyerOrderActionModal() {
   isBuyerOrderActionSubmitting = false;
 }
 
-function openBuyerOrderActionModal({ title, message, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+function openBuyerOrderActionModal({ title, message, warningMessage = '', confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
   if (!orderActionModal) return;
   pendingBuyerOrderActionHandler = onAction;
   isBuyerOrderActionSubmitting = false;
 
   if (orderActionModalTitle) orderActionModalTitle.textContent = title;
   if (orderActionModalMessage) orderActionModalMessage.textContent = message;
+
+  const alertEl = ensureOrderActionModalAlert();
+  if (alertEl) {
+    if (warningMessage) {
+      alertEl.textContent = warningMessage;
+      alertEl.classList.remove('hidden');
+    } else {
+      alertEl.textContent = '';
+      alertEl.classList.add('hidden');
+    }
+  }
+
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = confirmLabel;

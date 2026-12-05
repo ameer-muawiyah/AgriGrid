@@ -581,10 +581,79 @@ function renderDeliveriesTable(deliveries) {
     const statusCell = document.createElement('td');
     const badge = createTextElement('span', `status ${getDeliveryStatusClass(deliveryStatus)}`, deliveryStatus);
     statusCell.appendChild(badge);
+    const rowBreached = Boolean(del.temperature_summary && del.temperature_summary.breach);
+    const breachRowBadge = createTextElement(
+      'span',
+      `status disputed${rowBreached ? '' : ' hidden'}`,
+      'Temp Breach'
+    );
+    breachRowBadge.style.marginTop = '4px';
+    breachRowBadge.style.display = rowBreached ? '' : undefined;
+    statusCell.appendChild(document.createElement('br'));
+    statusCell.appendChild(breachRowBadge);
     tr.appendChild(statusCell);
 
     tr.appendChild(createTextElement('td', 'cell-date mono', formatTimestamp(del.picked_up_at)));
     tr.appendChild(createTextElement('td', 'cell-date mono', formatTimestamp(del.delivered_at)));
+
+    // Task 3.2: Inline Temperature Entry Controls per Delivery Row
+    const tempCell = document.createElement('td');
+    const tempWrap = createTextElement('div', 'action-group');
+    tempWrap.style.justifyContent = 'flex-start';
+    tempWrap.style.flexWrap = 'nowrap';
+
+    const tempInput = document.createElement('input');
+    tempInput.type = 'number';
+    tempInput.step = '0.1';
+    tempInput.placeholder = '°C';
+    tempInput.setAttribute('aria-label', `Temperature Celsius for ${orderLabel}`);
+    tempInput.className = 'mono';
+    tempInput.style.width = '72px';
+    tempInput.style.minHeight = '32px';
+    tempInput.style.padding = '4px 8px';
+    tempInput.style.borderRadius = '8px';
+    tempInput.style.border = '1px solid var(--line)';
+    tempInput.style.background = 'var(--paper)';
+    tempInput.style.color = 'var(--ink)';
+    tempInput.style.fontSize = '12.5px';
+
+    const checkpointSelect = document.createElement('select');
+    checkpointSelect.setAttribute('aria-label', `Checkpoint for ${orderLabel}`);
+    checkpointSelect.style.minHeight = '32px';
+    checkpointSelect.style.padding = '4px 8px';
+    checkpointSelect.style.borderRadius = '8px';
+    checkpointSelect.style.border = '1px solid var(--line)';
+    checkpointSelect.style.background = 'var(--paper)';
+    checkpointSelect.style.color = 'var(--ink)';
+    checkpointSelect.style.fontSize = '12.5px';
+
+    [
+      { value: 'pickup', label: 'pickup' },
+      { value: 'mid_route', label: 'mid_route' },
+      { value: 'delivery', label: 'delivery' }
+    ].forEach((optDef) => {
+      const opt = document.createElement('option');
+      opt.value = optDef.value;
+      opt.textContent = optDef.label;
+      checkpointSelect.appendChild(opt);
+    });
+    if (deliveryStatus === 'Delivered') {
+      checkpointSelect.value = 'delivery';
+    } else if (deliveryStatus === 'Picked_Up') {
+      checkpointSelect.value = 'mid_route';
+    } else {
+      checkpointSelect.value = 'pickup';
+    }
+
+    const logTempBtn = createTextElement('button', 'btn-order-action', 'Log Temperature');
+    logTempBtn.type = 'button';
+    logTempBtn.addEventListener('click', () => handleLogTemperature(del, tempInput, checkpointSelect, logTempBtn));
+
+    tempWrap.appendChild(tempInput);
+    tempWrap.appendChild(checkpointSelect);
+    tempWrap.appendChild(logTempBtn);
+    tempCell.appendChild(tempWrap);
+    tr.appendChild(tempCell);
 
     const actionCell = createTextElement('td', 'cell-actions');
     const actionGroup = createTextElement('div', 'action-group');
@@ -613,8 +682,10 @@ function renderDeliveriesTable(deliveries) {
     // Detail expansion row directly underneath this delivery row
     const detailTr = document.createElement('tr');
     detailTr.className = 'hidden';
+    detailTr.dataset.detailRow = 'true';
+    detailTr.dataset.orderId = String(orderId);
     const detailTd = document.createElement('td');
-    detailTd.colSpan = 7;
+    detailTd.colSpan = 8;
     detailTr.appendChild(detailTd);
 
     detailBtn.addEventListener('click', () => toggleDeliveryDetail(del, detailTr, detailTd, detailBtn));
@@ -704,6 +775,71 @@ function handleConfirmDelivery(del) {
   });
 }
 
+async function handleLogTemperature(del, tempInput, checkpointSelect, logTempBtn) {
+  const orderId = del.order_id;
+  const orderLabel = del.order_number || `ORD-${orderId}`;
+  const rawVal = tempInput ? tempInput.value.trim() : '';
+  const checkpoint = checkpointSelect ? checkpointSelect.value : '';
+  const temperatureC = rawVal === '' ? null : Number(rawVal);
+
+  if (logTempBtn) {
+    logTempBtn.disabled = true;
+    logTempBtn.textContent = 'Logging...';
+  }
+
+  try {
+    const resp = await fetch(`${API_BASE_URL}/logistics/orders/${orderId}/temperature`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        temperature_c: temperatureC,
+        checkpoint
+      })
+    });
+    if (handleAuthFailure(resp.status)) return;
+
+    const resData = await resp.json().catch(() => null);
+    if (resp.ok && resData && resData.success && resData.data) {
+      const logged = resData.data;
+      if (tempInput) tempInput.value = '';
+      if (logged.breach) {
+        showToast(
+          `Logged ${Number(logged.temperature_c).toFixed(1)}°C (${logged.checkpoint}) for ${orderLabel} — COLD-CHAIN BREACH!`,
+          'error'
+        );
+      } else {
+        showToast(
+          `Logged ${Number(logged.temperature_c).toFixed(1)}°C (${logged.checkpoint}) for ${orderLabel}.`,
+          'success'
+        );
+      }
+
+      const wasOpenId = expandedOrderId;
+      await refreshAllData();
+      if (wasOpenId === orderId && deliveriesTableBody) {
+        const reopenedDetailTr = deliveriesTableBody.querySelector(`tr[data-detail-row="true"][data-order-id="${orderId}"]`);
+        const parentTr = reopenedDetailTr ? reopenedDetailTr.previousElementSibling : null;
+        const reopenedDetailBtn = parentTr
+          ? Array.from(parentTr.querySelectorAll('button')).find((b) => b.textContent === 'Details')
+          : null;
+        if (reopenedDetailTr && reopenedDetailBtn) {
+          await toggleDeliveryDetail(del, reopenedDetailTr, reopenedDetailTr.firstElementChild, reopenedDetailBtn);
+        }
+      }
+    } else {
+      showToast(resData?.error || 'Unable to log temperature reading.', 'error');
+    }
+  } catch (err) {
+    console.error('Log temperature error:', err);
+    showToast('Network error while logging temperature.', 'error');
+  } finally {
+    if (logTempBtn) {
+      logTempBtn.disabled = false;
+      logTempBtn.textContent = 'Log Temperature';
+    }
+  }
+}
+
 async function toggleDeliveryDetail(del, detailTr, detailTd, detailBtn) {
   const orderId = del.order_id;
   const wasExpanded = expandedOrderId === orderId && !detailTr.classList.contains('hidden');
@@ -711,10 +847,10 @@ async function toggleDeliveryDetail(del, detailTr, detailTd, detailBtn) {
   // Collapse any open detail row first
   destroyActiveDetailMap();
   if (deliveriesTableBody) {
-    deliveriesTableBody.querySelectorAll('tr').forEach((row) => {
-      if (row !== detailTr && row.children.length === 1 && row.firstElementChild.colSpan === 7) {
+    deliveriesTableBody.querySelectorAll('tr[data-detail-row="true"]').forEach((row) => {
+      if (row !== detailTr) {
         row.classList.add('hidden');
-        row.firstElementChild.textContent = '';
+        if (row.firstElementChild) row.firstElementChild.textContent = '';
       }
     });
     deliveriesTableBody.querySelectorAll('button[aria-expanded="true"]').forEach((btn) => {
@@ -739,26 +875,39 @@ async function toggleDeliveryDetail(del, detailTr, detailTd, detailBtn) {
   const loadingBox = createTextElement('div', 'table-loading');
   loadingBox.style.padding = '16px';
   loadingBox.appendChild(createTextElement('div', 'loading-spinner'));
-  loadingBox.appendChild(createTextElement('p', '', 'Loading delivery manifest & destination GPS…'));
+  loadingBox.appendChild(createTextElement('p', '', 'Loading delivery manifest, cold-chain log & destination GPS…'));
   detailTd.appendChild(loadingBox);
 
   try {
-    const resp = await fetch(`${API_BASE_URL}/logistics/orders/${orderId}`, {
-      method: 'GET',
-      headers: getAuthHeaders()
-    });
-    if (handleAuthFailure(resp.status)) return;
+    const [detailResp, tempResp] = await Promise.all([
+      fetch(`${API_BASE_URL}/logistics/orders/${orderId}`, {
+        method: 'GET',
+        headers: getAuthHeaders()
+      }),
+      fetch(`${API_BASE_URL}/logistics/orders/${orderId}/temperature`, {
+        method: 'GET',
+        headers: getAuthHeaders()
+      })
+    ]);
+    if (handleAuthFailure(detailResp.status) || handleAuthFailure(tempResp.status)) return;
 
-    const resData = await resp.json().catch(() => null);
+    const [detailResData, tempResData] = await Promise.all([
+      detailResp.json().catch(() => null),
+      tempResp.json().catch(() => null)
+    ]);
     if (expandedOrderId !== orderId) return; // Stale request guard
 
-    if (!resp.ok || !resData || !resData.success || !resData.data) {
+    if (!detailResp.ok || !detailResData || !detailResData.success || !detailResData.data) {
       detailTd.textContent = '';
-      detailTd.appendChild(createTextElement('div', 'modal-alert', resData?.error || 'Failed to load delivery details.'));
+      detailTd.appendChild(createTextElement('div', 'modal-alert', detailResData?.error || 'Failed to load delivery details.'));
       return;
     }
 
-    renderDeliveryDetailPanel(detailTd, resData.data);
+    const tempData = (tempResp.ok && tempResData && tempResData.success && tempResData.data)
+      ? tempResData.data
+      : null;
+
+    renderDeliveryDetailPanel(detailTd, detailResData.data, tempData);
   } catch (err) {
     console.error('Delivery detail error:', err);
     detailTd.textContent = '';
@@ -773,7 +922,7 @@ function addDetailItem(grid, label, value, extraValueClass = '') {
   grid.appendChild(item);
 }
 
-function renderDeliveryDetailPanel(container, detail) {
+function renderDeliveryDetailPanel(container, detail, tempData) {
   container.textContent = '';
 
   const card = createTextElement('div', 'forecast-hero-card');
@@ -787,6 +936,13 @@ function renderDeliveryDetailPanel(container, detail) {
   titleWrap.style.flexWrap = 'wrap';
   titleWrap.appendChild(createTextElement('span', 'telemetry-section-title', `Delivery Manifest · ${detail.order_number || ''}`));
   titleWrap.appendChild(createTextElement('span', `status ${getDeliveryStatusClass(detail.delivery_status)}`, detail.delivery_status || '—'));
+  const isDetailBreached = Boolean(tempData && tempData.breach);
+  const detailBreachBadge = createTextElement(
+    'span',
+    `status disputed${isDetailBreached ? '' : ' hidden'}`,
+    'COLD-CHAIN BREACH'
+  );
+  titleWrap.appendChild(detailBreachBadge);
   head.appendChild(titleWrap);
 
   const hasCoords = (
@@ -817,6 +973,87 @@ function renderDeliveryDetailPanel(container, detail) {
     addDetailItem(grid, 'Delivery Note', detail.delivery_note);
   }
   card.appendChild(grid);
+
+  // Task 3.2: Cold-Chain Temperature Summary & Readings List (GET /api/logistics/orders/<id>/temperature)
+  if (tempData) {
+    const tempSectionHead = createTextElement('div', 'telemetry-section-head');
+    tempSectionHead.style.marginTop = '16px';
+    tempSectionHead.appendChild(createTextElement('span', 'telemetry-section-title', 'Cold-Chain Temperature Summary'));
+    const maxAllowedVal = tempData.max_temperature_celsius !== null && tempData.max_temperature_celsius !== undefined
+      ? `${Number(tempData.max_temperature_celsius).toFixed(1)}°C`
+      : '—';
+    tempSectionHead.appendChild(createTextElement('span', 'telemetry-gps-tag mono', `Max Allowed: ${maxAllowedVal}`));
+    card.appendChild(tempSectionHead);
+
+    const tempGrid = createTextElement('div', 'forecast-details-grid');
+    tempGrid.style.marginTop = '10px';
+    addDetailItem(tempGrid, 'Readings Count', String(tempData.reading_count ?? 0), 'mono');
+    addDetailItem(
+      tempGrid,
+      'Min Temp',
+      tempData.min_c !== null && tempData.min_c !== undefined ? `${Number(tempData.min_c).toFixed(1)}°C` : '—',
+      'mono'
+    );
+    addDetailItem(
+      tempGrid,
+      'Max Temp',
+      tempData.max_c !== null && tempData.max_c !== undefined ? `${Number(tempData.max_c).toFixed(1)}°C` : '—',
+      'mono'
+    );
+    addDetailItem(
+      tempGrid,
+      'Last Temp',
+      tempData.last_c !== null && tempData.last_c !== undefined ? `${Number(tempData.last_c).toFixed(1)}°C` : '—',
+      'mono'
+    );
+    addDetailItem(tempGrid, 'Last Recorded At', formatTimestamp(tempData.last_recorded_at), 'mono');
+    addDetailItem(tempGrid, 'Breach Status', isDetailBreached ? 'BREACH RECORDED' : 'Within Limit');
+    card.appendChild(tempGrid);
+
+    const readings = Array.isArray(tempData.readings) ? tempData.readings : [];
+    if (readings.length === 0) {
+      const noReadingsEl = createTextElement('div', 'cell-batch', 'No cold-chain temperature readings logged yet.');
+      noReadingsEl.style.marginTop = '10px';
+      card.appendChild(noReadingsEl);
+    } else {
+      const readingsWrap = createTextElement('div', 'table-scroll');
+      readingsWrap.style.marginTop = '10px';
+      const rTable = createTextElement('table', 'crop-table');
+
+      const rHead = document.createElement('thead');
+      const rHeadRow = document.createElement('tr');
+      ['Checkpoint', 'Temperature', 'Status', 'Recorded At'].forEach((hdr) => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = hdr;
+        rHeadRow.appendChild(th);
+      });
+      rHead.appendChild(rHeadRow);
+      rTable.appendChild(rHead);
+
+      const rBody = document.createElement('tbody');
+      const limitNum = Number(tempData.max_temperature_celsius);
+      readings.forEach((reading) => {
+        const rTr = document.createElement('tr');
+        rTr.appendChild(createTextElement('td', 'mono', reading.checkpoint || '—'));
+        const tempVal = Number(reading.temperature_c);
+        rTr.appendChild(createTextElement('td', 'mono', Number.isFinite(tempVal) ? `${tempVal.toFixed(1)}°C` : '—'));
+        const rStatusTd = document.createElement('td');
+        const rBreach = Number.isFinite(limitNum) && Number.isFinite(tempVal) && tempVal > limitNum;
+        if (rBreach) {
+          rStatusTd.appendChild(createTextElement('span', 'status disputed', 'Breach'));
+        } else {
+          rStatusTd.appendChild(createTextElement('span', 'status delivered', 'OK'));
+        }
+        rTr.appendChild(rStatusTd);
+        rTr.appendChild(createTextElement('td', 'cell-date mono', formatTimestamp(reading.recorded_at)));
+        rBody.appendChild(rTr);
+      });
+      rTable.appendChild(rBody);
+      readingsWrap.appendChild(rTable);
+      card.appendChild(readingsWrap);
+    }
+  }
 
   // Read-only Warehouse GPS Mini-Map (Leaflet pattern matching dashboard.js)
   if (hasCoords) {
