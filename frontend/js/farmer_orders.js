@@ -288,6 +288,19 @@ function getOrderStatusClass(status) {
   return 'active';
 }
 
+function getDeliveryStatusClass(deliveryStatus) {
+  if (deliveryStatus === 'Assigned') return 'escrow-funded';
+  if (deliveryStatus === 'Picked_Up') return 'in-transit';
+  if (deliveryStatus === 'Delivered') return 'delivered';
+  if (deliveryStatus === 'Cancelled') return 'cancelled';
+  return 'active';
+}
+
+function formatShortTimestamp(isoStr) {
+  if (!isoStr) return '—';
+  return String(isoStr).replace('T', ' ').substring(0, 16);
+}
+
 async function loadFarmerOrders(page = 1) {
   if (!farmerOrdersTableBody) return;
   currentFarmerOrdersPage = page;
@@ -370,7 +383,12 @@ function renderFarmerOrdersTable(orders) {
     const rawStatus = order.order_status;
     const status = rawStatus || '—';
     const statusClass = rawStatus ? getOrderStatusClass(rawStatus) : 'cancelled';
-    const createdDate = order.created_at ? order.created_at.replace('T', ' ').substring(0, 16) : '—';
+    const deliveryStatus = order.delivery_status || null;
+    const transporterName = order.transporter_name || '—';
+    const isTempBreached = Boolean(order.temperature_breach);
+    const createdDate = formatShortTimestamp(order.created_at);
+    const pickedUpDate = formatShortTimestamp(order.picked_up_at);
+    const deliveredDate = formatShortTimestamp(order.delivered_at);
 
     const canCancel = (rawStatus === 'Escrow_Funded');
     const canDispute = (rawStatus === 'Delivered' || rawStatus === 'In_Transit');
@@ -407,6 +425,48 @@ function renderFarmerOrdersTable(orders) {
       <td class="cell-date mono">${escapeHtml(createdDate)}</td>
       <td class="cell-actions">${actionsHtml}</td>
     `;
+
+    // Task 2.4: Additive delivery metadata, timestamps & hidden temperature-breach badge
+    const statusCell = tr.children[8];
+    if (statusCell) {
+      const delLine = document.createElement('div');
+      delLine.className = 'cell-batch';
+      delLine.style.marginTop = '4px';
+      delLine.textContent = 'Delivery: ';
+      if (deliveryStatus) {
+        const delBadge = document.createElement('span');
+        delBadge.className = `status ${getDeliveryStatusClass(deliveryStatus)}`;
+        delBadge.textContent = deliveryStatus;
+        delLine.appendChild(delBadge);
+      } else {
+        delLine.appendChild(document.createTextNode('—'));
+      }
+      statusCell.appendChild(delLine);
+
+      const transporterLine = document.createElement('div');
+      transporterLine.className = 'cell-batch';
+      transporterLine.textContent = `Transporter: ${transporterName}`;
+      statusCell.appendChild(transporterLine);
+
+      const breachBadge = document.createElement('span');
+      breachBadge.className = `status disputed${isTempBreached ? '' : ' hidden'}`;
+      breachBadge.style.marginTop = '4px';
+      breachBadge.textContent = 'Temp Breach';
+      statusCell.appendChild(breachBadge);
+    }
+
+    const timelineCell = tr.children[9];
+    if (timelineCell) {
+      const pickupLine = document.createElement('div');
+      pickupLine.className = 'cell-batch mono';
+      pickupLine.textContent = `Picked up: ${pickedUpDate}`;
+      timelineCell.appendChild(pickupLine);
+
+      const deliveredLine = document.createElement('div');
+      deliveredLine.className = 'cell-batch mono';
+      deliveredLine.textContent = `Delivered: ${deliveredDate}`;
+      timelineCell.appendChild(deliveredLine);
+    }
 
     farmerOrdersTableBody.appendChild(tr);
   });

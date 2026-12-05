@@ -222,6 +222,19 @@ function getBuyerOrderStatusClass(status) {
   return 'active';
 }
 
+function getDeliveryStatusClass(deliveryStatus) {
+  if (deliveryStatus === 'Assigned') return 'escrow-funded';
+  if (deliveryStatus === 'Picked_Up') return 'in-transit';
+  if (deliveryStatus === 'Delivered') return 'delivered';
+  if (deliveryStatus === 'Cancelled') return 'cancelled';
+  return 'active';
+}
+
+function formatShortTimestamp(isoStr) {
+  if (!isoStr) return '—';
+  return String(isoStr).replace('T', ' ').substring(0, 16);
+}
+
 async function fetchBuyerOrders(page = 1) {
   if (!buyerOrdersTableBody) return;
   currentBuyerOrdersPage = page;
@@ -311,7 +324,12 @@ function renderBuyerOrdersTable(orders) {
       ? `${parseFloat(order.max_temperature_celsius).toFixed(1)}°C` 
       : '—';
     const status = order.order_status || 'Escrow_Funded';
-    const dateStr = order.created_at ? order.created_at.replace('T', ' ').substring(0, 16) : '—';
+    const deliveryStatus = order.delivery_status || null;
+    const transporterName = order.transporter_name || '—';
+    const isTempBreached = Boolean(order.temperature_breach);
+    const dateStr = formatShortTimestamp(order.created_at);
+    const pickedUpDate = formatShortTimestamp(order.picked_up_at);
+    const deliveredDate = formatShortTimestamp(order.delivered_at);
 
     const tr = document.createElement('tr');
 
@@ -319,8 +337,14 @@ function renderBuyerOrdersTable(orders) {
     if (status === 'Escrow_Funded') {
       actionsHtml = `
         <div class="action-group">
-          <button type="button" class="btn-order-action confirm" onclick="handleBuyerConfirmDelivery(${orderId}, '${escapeHtml(orderNumber)}')">Confirm</button>
           <button type="button" class="btn-order-action cancel" onclick="handleBuyerCancelOrder(${orderId}, '${escapeHtml(orderNumber)}')">Cancel</button>
+          <button type="button" class="btn-order-action dispute" onclick="handleBuyerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>
+        </div>
+      `;
+    } else if (status === 'Delivered') {
+      actionsHtml = `
+        <div class="action-group">
+          <button type="button" class="btn-order-action confirm" onclick="handleBuyerConfirmDelivery(${orderId}, '${escapeHtml(orderNumber)}')">Confirm</button>
           <button type="button" class="btn-order-action dispute" onclick="handleBuyerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>
         </div>
       `;
@@ -353,6 +377,48 @@ function renderBuyerOrdersTable(orders) {
       <td class="cell-actions">${actionsHtml}</td>
     `;
 
+    // Task 2.4: Additive delivery metadata, timestamps & hidden temperature-breach badge
+    const statusCell = tr.children[8];
+    if (statusCell) {
+      const delLine = document.createElement('div');
+      delLine.className = 'cell-batch';
+      delLine.style.marginTop = '4px';
+      delLine.textContent = 'Delivery: ';
+      if (deliveryStatus) {
+        const delBadge = document.createElement('span');
+        delBadge.className = `status ${getDeliveryStatusClass(deliveryStatus)}`;
+        delBadge.textContent = deliveryStatus;
+        delLine.appendChild(delBadge);
+      } else {
+        delLine.appendChild(document.createTextNode('—'));
+      }
+      statusCell.appendChild(delLine);
+
+      const transporterLine = document.createElement('div');
+      transporterLine.className = 'cell-batch';
+      transporterLine.textContent = `Transporter: ${transporterName}`;
+      statusCell.appendChild(transporterLine);
+
+      const breachBadge = document.createElement('span');
+      breachBadge.className = `status disputed${isTempBreached ? '' : ' hidden'}`;
+      breachBadge.style.marginTop = '4px';
+      breachBadge.textContent = 'Temp Breach';
+      statusCell.appendChild(breachBadge);
+    }
+
+    const timelineCell = tr.children[9];
+    if (timelineCell) {
+      const pickupLine = document.createElement('div');
+      pickupLine.className = 'cell-batch mono';
+      pickupLine.textContent = `Picked up: ${pickedUpDate}`;
+      timelineCell.appendChild(pickupLine);
+
+      const deliveredLine = document.createElement('div');
+      deliveredLine.className = 'cell-batch mono';
+      deliveredLine.textContent = `Delivered: ${deliveredDate}`;
+      timelineCell.appendChild(deliveredLine);
+    }
+
     buyerOrdersTableBody.appendChild(tr);
   });
 }
@@ -372,26 +438,34 @@ function updateBuyerOrdersPagination() {
   if (buyerOrdersNextBtn) buyerOrdersNextBtn.disabled = currentBuyerOrdersPage >= totalBuyerOrdersPages;
 }
 
-window.handleBuyerConfirmDelivery = async function(orderId, orderNumber) {
-  try {
-    const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/confirm-delivery`, {
-      method: 'POST',
-      headers: getAuthHeaders()
-    });
-    const resData = await resp.json().catch(() => null);
-    if (resp.ok && resData && resData.success) {
-      showToast(resData.message || 'Delivery confirmed and escrow funds released to farmer.', 'success');
-      fetchBuyerOrders(currentBuyerOrdersPage);
-    } else {
-      const err = resData?.error || resData?.message || 'Failed to confirm delivery.';
-      showToast(err, 'error');
-      fetchBuyerOrders(currentBuyerOrdersPage);
+window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
+  openBuyerOrderActionModal({
+    title: 'Confirm Delivery & Release Escrow',
+    message: `Confirm delivery of order ${orderNumber}? Escrow funds will be released to the farmer.`,
+    confirmLabel: 'Confirm',
+    confirmClass: 'btn small',
+    onAction: async () => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/confirm-delivery`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        const resData = await resp.json().catch(() => null);
+        if (resp.ok && resData && resData.success) {
+          showToast(resData.message || 'Delivery confirmed and escrow funds released to farmer.', 'success');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        } else {
+          const err = resData?.error || resData?.message || 'Failed to confirm delivery.';
+          showToast(err, 'error');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        }
+      } catch (e) {
+        console.error('Confirm delivery error:', e);
+        showToast('Network error while confirming delivery.', 'error');
+        fetchBuyerOrders(currentBuyerOrdersPage);
+      }
     }
-  } catch (e) {
-    console.error('Confirm delivery error:', e);
-    showToast('Network error while confirming delivery.', 'error');
-    fetchBuyerOrders(currentBuyerOrdersPage);
-  }
+  });
 };
 
 function closeBuyerOrderActionModal() {

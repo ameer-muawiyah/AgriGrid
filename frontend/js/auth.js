@@ -312,6 +312,9 @@ if (loginForm) {
         } else if (role === 'buyer') {
           showAlert('Authentication verified. Loading Marketplace Catalog...', 'success');
           setTimeout(() => { window.location.href = 'buyer_dashboard.html'; }, 500);
+        } else if (role === 'transporter') {
+          showAlert('Authentication verified. Loading Transporter Console...', 'success');
+          setTimeout(() => { window.location.href = 'transporter_dashboard.html'; }, 500);
         } else {
           showAlert(`Authenticated as ${role}. Redirecting to console...`, 'success');
           setTimeout(() => { window.location.href = `dashboard.html?role=${encodeURIComponent(role)}`; }, 500);
