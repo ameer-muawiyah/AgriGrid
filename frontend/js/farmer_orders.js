@@ -48,6 +48,17 @@ const userAvatar = document.getElementById('userAvatar');
 const logoutBtn = document.getElementById('logoutBtn');
 const toastContainer = document.getElementById('toastContainer');
 
+// DOM Elements: Reusable Order Action Confirmation / Dispute Modal
+const orderActionModal = document.getElementById('orderActionModal');
+const orderActionModalTitle = document.getElementById('orderActionModalTitle');
+const orderActionModalAlert = document.getElementById('orderActionModalAlert');
+const orderActionModalMessage = document.getElementById('orderActionModalMessage');
+const orderActionReasonWrap = document.getElementById('orderActionReasonWrap');
+const orderActionReasonInput = document.getElementById('orderActionReasonInput');
+const closeOrderActionModalBtn = document.getElementById('closeOrderActionModalBtn');
+const cancelOrderActionBtn = document.getElementById('cancelOrderActionBtn');
+const confirmOrderActionBtn = document.getElementById('confirmOrderActionBtn');
+
 // DOM Elements: Farmer Inbound Orders Table & Controls
 const incomingOrdersSection = document.getElementById('incomingOrdersSection');
 const incomingOrdersHeading = document.getElementById('incomingOrdersHeading');
@@ -87,6 +98,9 @@ const farmerOrdersPageSize = 20;
 let totalFarmerOrders = 0;
 let totalFarmerOrdersPages = 1;
 let currentFarmerOrdersStatus = '';
+let pendingOrderActionHandler = null;
+let orderActionNeedsReason = false;
+let isOrderActionSubmitting = false;
 
 // Helper Functions
 function escapeHtml(str) {
@@ -106,33 +120,49 @@ function formatPriceRs(val) {
 
 function showToast(message, type = 'info') {
   if (!toastContainer) return;
-  const toast = document.createElement('div');
-  toast.className = `toast toast-${type}`;
-  toast.setAttribute('role', 'alert');
 
-  let icon = `
-    <svg class="flex-shrink-0" width="16" height="16" fill="currentColor" viewBox="0 0 20 20">
-      <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
+  const isSuccess = type === 'success';
+  const isError = type === 'error';
+
+  let toastTypeClass = '';
+  let iconSvg = '';
+
+  if (isSuccess) {
+    toastTypeClass = 'toast-success';
+    iconSvg = `<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="flex-shrink-0">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
     </svg>`;
-  if (type === 'success') {
-    icon = `
-      <svg class="flex-shrink-0" width="16" height="16" fill="currentColor" viewBox="0 0 20 20">
-        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-      </svg>`;
-  } else if (type === 'error') {
-    icon = `
-      <svg class="flex-shrink-0" width="16" height="16" fill="currentColor" viewBox="0 0 20 20">
-        <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-      </svg>`;
+  } else if (isError) {
+    toastTypeClass = 'toast-error';
+    iconSvg = `<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="flex-shrink-0">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+    </svg>`;
+  } else {
+    iconSvg = `<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="flex-shrink-0">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+    </svg>`;
   }
 
+  const toast = document.createElement('div');
+  toast.className = `toast-banner ${toastTypeClass}`;
+  toast.setAttribute('role', 'alert');
   toast.innerHTML = `
-    ${icon}
-    <div class="toast-body">${escapeHtml(message)}</div>
-    <button type="button" class="toast-close" aria-label="Close">&times;</button>
+    <div class="toast-content">
+      ${iconSvg}
+      <div class="toast-text">${escapeHtml(message)}</div>
+    </div>
+    <button type="button" class="toast-dismiss" aria-label="Dismiss notification">
+      <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+      </svg>
+    </button>
   `;
 
-  toast.querySelector('.toast-close').addEventListener('click', () => toast.remove());
+  const dismissBtn = toast.querySelector('.toast-dismiss');
+  if (dismissBtn) {
+    dismissBtn.addEventListener('click', () => toast.remove());
+  }
+
   toastContainer.appendChild(toast);
   setTimeout(() => {
     if (toast.parentElement) toast.remove();
@@ -216,6 +246,35 @@ function setupEventListeners() {
       if (currentFarmerOrdersPage < totalFarmerOrdersPages) loadFarmerOrders(currentFarmerOrdersPage + 1);
     });
   }
+
+  // Reusable Order Action Modal dismissal and submission
+  if (closeOrderActionModalBtn) {
+    closeOrderActionModalBtn.addEventListener('click', closeOrderActionModal);
+  }
+  if (cancelOrderActionBtn) {
+    cancelOrderActionBtn.addEventListener('click', closeOrderActionModal);
+  }
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.addEventListener('click', submitOrderActionModal);
+  }
+  if (orderActionReasonInput) {
+    orderActionReasonInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitOrderActionModal();
+      }
+    });
+  }
+  if (orderActionModal) {
+    orderActionModal.addEventListener('click', (e) => {
+      if (e.target === orderActionModal) closeOrderActionModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && orderActionModal && !orderActionModal.classList.contains('hidden')) {
+      closeOrderActionModal();
+    }
+  });
 }
 
 function getOrderStatusClass(status) {
@@ -294,50 +353,58 @@ function renderFarmerOrdersTable(orders) {
 
   orders.forEach(order => {
     const orderId = order.order_id || order.id;
-    const orderNumber = order.order_number || `#ORD-${orderId}`;
-    const buyerName = order.buyer_name || order.buyer_company || `Buyer #${order.buyer_id}`;
-    const cropName = order.crop_name || order.crop_type || 'Crop';
+    const orderNumber = order.order_number || `ORD-${orderId}`;
+    const buyerName = order.buyer_company_name || (order.buyer_id ? `Buyer #${order.buyer_id}` : 'Buyer');
+    const cropName = order.crop_name || 'Crop';
     const batchId = order.batch_id || `BATCH-${order.listing_id || '0'}`;
-    const qtyKg = parseFloat(order.quantity_kg || 0).toLocaleString();
-    const unitPrice = formatPriceRs(order.unit_price_pkr);
-    const totalPrice = formatPriceRs(order.total_price_pkr);
-    const dest = order.delivery_address || order.destination || '—';
-    const maxTemp = order.max_temp_celsius !== undefined && order.max_temp_celsius !== null
-      ? `${order.max_temp_celsius}°C`
+    const qty = parseFloat(order.ordered_quantity_kg) || 0;
+    const qtyKg = qty.toLocaleString('en-US');
+    const pricePerKg = parseFloat(order.agreed_price_per_kg) || 0;
+    const unitPrice = formatPriceRs(pricePerKg);
+    const totalPkr = parseFloat(order.total_amount_pkr) || 0;
+    const totalPrice = formatPriceRs(totalPkr);
+    const dest = order.destination_warehouse || '—';
+    const maxTemp = order.max_temperature_celsius !== undefined && order.max_temperature_celsius !== null
+      ? `${parseFloat(order.max_temperature_celsius).toFixed(1)}°C`
       : 'Standard';
-    const status = order.status || 'Escrow_Funded';
-    const statusClass = getOrderStatusClass(status);
-    const createdDate = order.created_at ? order.created_at.split('T')[0] : 'Today';
+    const rawStatus = order.order_status;
+    const status = rawStatus || '—';
+    const statusClass = rawStatus ? getOrderStatusClass(rawStatus) : 'cancelled';
+    const createdDate = order.created_at ? order.created_at.replace('T', ' ').substring(0, 16) : '—';
 
-    const canCancel = (status === 'Escrow_Funded');
-    const canDispute = (status === 'Delivered' || status === 'In_Transit');
+    const canCancel = (rawStatus === 'Escrow_Funded');
+    const canDispute = (rawStatus === 'Delivered' || rawStatus === 'In_Transit');
 
-    let actionsHtml = '';
-    if (canCancel) {
-      actionsHtml += `<button type="button" class="btn small btn-cancel-order" onclick="handleFarmerCancelOrder(${orderId}, '${escapeHtml(orderNumber)}')">Cancel</button>`;
-    }
-    if (canDispute) {
-      actionsHtml += `<button type="button" class="btn small btn-dispute-order" onclick="handleFarmerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>`;
-    }
-    if (!actionsHtml) {
-      actionsHtml = '<span class="cell-price-na">—</span>';
+    let actionsHtml = '<span class="cell-price-na">—</span>';
+    if (canCancel || canDispute) {
+      actionsHtml = '<div class="action-group">';
+      if (canCancel) {
+        actionsHtml += `<button type="button" class="btn-order-action cancel" onclick="handleFarmerCancelOrder(${orderId}, '${escapeHtml(orderNumber)}')">Cancel</button>`;
+      }
+      if (canDispute) {
+        actionsHtml += `<button type="button" class="btn-order-action dispute" onclick="handleFarmerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>`;
+      }
+      actionsHtml += '</div>';
     }
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td class="cell-mono" style="font-weight: 600;">${escapeHtml(orderNumber)}</td>
-      <td style="font-weight: 500;">${escapeHtml(buyerName)}</td>
+      <td class="cell-id mono">${escapeHtml(orderNumber)}</td>
+      <td class="crop-name">${escapeHtml(buyerName)}</td>
       <td>
-        <div style="font-weight: 600; color: var(--clay);">${escapeHtml(cropName)}</div>
-        <div class="cell-mono" style="font-size: 11px; color: var(--ink-soft);">${escapeHtml(batchId)}</div>
+        <div class="crop-name" style="color: var(--clay);">${escapeHtml(cropName)}</div>
+        <div class="cell-batch">${escapeHtml(batchId)}</div>
       </td>
-      <td>${qtyKg} kg</td>
-      <td class="cell-mono">${unitPrice}</td>
-      <td class="cell-mono" style="font-weight: 600;">${totalPrice}</td>
-      <td style="max-width: 140px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(dest)}">${escapeHtml(dest)}</td>
-      <td><span class="cell-mono badge-temp">${escapeHtml(maxTemp)}</span></td>
-      <td><span class="status-badge status-${statusClass}">${escapeHtml(status)}</span></td>
-      <td class="cell-mono" style="font-size: 12px;">${escapeHtml(createdDate)}</td>
+      <td>
+        <span class="cell-value">${qtyKg}</span>
+        <span class="cell-unit">kg</span>
+      </td>
+      <td class="cell-price">${unitPrice}</td>
+      <td class="cell-price" style="font-weight: 700;">${totalPrice}</td>
+      <td class="cell-date" style="max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(dest)}">${escapeHtml(dest)}</td>
+      <td class="mono cell-date">${escapeHtml(maxTemp)}</td>
+      <td><span class="status ${statusClass}">${escapeHtml(status)}</span></td>
+      <td class="cell-date mono">${escapeHtml(createdDate)}</td>
       <td class="cell-actions">${actionsHtml}</td>
     `;
 
@@ -360,59 +427,151 @@ function updateFarmerOrdersPagination() {
   if (farmerOrdersNextBtn) farmerOrdersNextBtn.disabled = currentFarmerOrdersPage >= totalFarmerOrdersPages;
 }
 
-window.handleFarmerCancelOrder = async function(orderId, orderNumber) {
-  if (!confirm(`Are you sure you want to cancel inbound order ${orderNumber}?\nEscrow funds will be refunded to the buyer and the listing inventory restored.`)) {
-    return;
+function closeOrderActionModal() {
+  if (!orderActionModal) return;
+  orderActionModal.classList.add('hidden');
+  if (orderActionModalAlert) {
+    orderActionModalAlert.classList.add('hidden');
+    orderActionModalAlert.textContent = '';
+  }
+  if (orderActionReasonWrap) orderActionReasonWrap.classList.add('hidden');
+  if (orderActionReasonInput) orderActionReasonInput.value = '';
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = false;
+    confirmOrderActionBtn.textContent = 'Confirm';
+    confirmOrderActionBtn.className = 'btn small';
+  }
+  pendingOrderActionHandler = null;
+  orderActionNeedsReason = false;
+  isOrderActionSubmitting = false;
+}
+
+function openOrderActionModal({ title, message, needsReason = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+  if (!orderActionModal) return;
+  pendingOrderActionHandler = onAction;
+  orderActionNeedsReason = needsReason;
+  isOrderActionSubmitting = false;
+
+  if (orderActionModalTitle) orderActionModalTitle.textContent = title;
+  if (orderActionModalMessage) orderActionModalMessage.textContent = message;
+  if (orderActionModalAlert) {
+    orderActionModalAlert.classList.add('hidden');
+    orderActionModalAlert.textContent = '';
+  }
+  if (orderActionReasonWrap) {
+    orderActionReasonWrap.classList.toggle('hidden', !needsReason);
+  }
+  if (orderActionReasonInput) {
+    orderActionReasonInput.value = '';
+  }
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = false;
+    confirmOrderActionBtn.textContent = confirmLabel;
+    confirmOrderActionBtn.className = confirmClass;
+  }
+
+  orderActionModal.classList.remove('hidden');
+  if (needsReason && orderActionReasonInput) {
+    orderActionReasonInput.focus();
+  } else if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.focus();
+  }
+}
+
+async function submitOrderActionModal() {
+  if (isOrderActionSubmitting || typeof pendingOrderActionHandler !== 'function') return;
+
+  let reason = '';
+  if (orderActionNeedsReason) {
+    reason = orderActionReasonInput ? orderActionReasonInput.value : '';
+    if (!reason || !reason.trim()) {
+      if (orderActionModalAlert) {
+        orderActionModalAlert.textContent = 'Please describe the reason for disputing this delivery.';
+        orderActionModalAlert.classList.remove('hidden');
+      }
+      if (orderActionReasonInput) orderActionReasonInput.focus();
+      return;
+    }
+  }
+
+  const handler = pendingOrderActionHandler;
+  isOrderActionSubmitting = true;
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = true;
+    confirmOrderActionBtn.textContent = 'Processing...';
   }
 
   try {
-    const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/cancel`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ reason: 'Farmer rejected or unable to fulfill order' })
-    });
-    const resData = await resp.json().catch(() => null);
-    if (resp.ok && resData && resData.success) {
-      showToast(resData.message || 'Order cancelled successfully. Funds refunded and crop restored to catalog.', 'success');
-      loadFarmerOrders(currentFarmerOrdersPage);
-      fetchFarmerWallet();
-    } else {
-      const err = resData?.error || resData?.message || 'Failed to cancel order.';
-      showToast(err, 'error');
-      loadFarmerOrders(currentFarmerOrdersPage);
-    }
-  } catch (e) {
-    console.error('Cancel order error:', e);
-    showToast('Network error while cancelling order.', 'error');
-    loadFarmerOrders(currentFarmerOrdersPage);
+    await handler(reason.trim());
+  } finally {
+    closeOrderActionModal();
   }
+}
+
+window.handleFarmerCancelOrder = function(orderId, orderNumber) {
+  openOrderActionModal({
+    title: 'Cancel Inbound Order',
+    message: `Are you sure you want to cancel inbound order ${orderNumber}?\nEscrow funds will be refunded to the buyer and the listing inventory restored.`,
+    needsReason: false,
+    confirmLabel: 'Cancel Order',
+    confirmClass: 'btn-danger',
+    onAction: async () => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/cancel`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ reason: 'Farmer rejected or unable to fulfill order' })
+        });
+        const resData = await resp.json().catch(() => null);
+        if (resp.ok && resData && resData.success) {
+          showToast(resData.message || 'Order cancelled successfully. Funds refunded and crop restored to catalog.', 'success');
+          loadFarmerOrders(currentFarmerOrdersPage);
+          fetchFarmerWallet();
+        } else {
+          const err = resData?.error || resData?.message || 'Failed to cancel order.';
+          showToast(err, 'error');
+          loadFarmerOrders(currentFarmerOrdersPage);
+        }
+      } catch (e) {
+        console.error('Cancel order error:', e);
+        showToast('Network error while cancelling order.', 'error');
+        loadFarmerOrders(currentFarmerOrdersPage);
+      }
+    }
+  });
 };
 
-window.handleFarmerDisputeOrder = async function(orderId, orderNumber) {
-  const reason = prompt(`Dispute Order ${orderNumber}:\nPlease describe the reason for disputing this delivery:`);
-  if (!reason || !reason.trim()) return;
-
-  try {
-    const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/dispute`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ reason: reason.trim() })
-    });
-    const resData = await resp.json().catch(() => null);
-    if (resp.ok && resData && resData.success) {
-      showToast(resData.message || 'Dispute registered. Escrow funds have been frozen.', 'success');
-      loadFarmerOrders(currentFarmerOrdersPage);
-      fetchFarmerWallet();
-    } else {
-      const err = resData?.error || resData?.message || 'Failed to dispute order.';
-      showToast(err, 'error');
-      loadFarmerOrders(currentFarmerOrdersPage);
+window.handleFarmerDisputeOrder = function(orderId, orderNumber) {
+  openOrderActionModal({
+    title: `Dispute Order ${orderNumber}`,
+    message: `Dispute Order ${orderNumber}:\nPlease describe the reason for disputing this delivery:`,
+    needsReason: true,
+    confirmLabel: 'Submit Dispute',
+    confirmClass: 'btn small',
+    onAction: async (reason) => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/dispute`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ reason })
+        });
+        const resData = await resp.json().catch(() => null);
+        if (resp.ok && resData && resData.success) {
+          showToast(resData.message || 'Dispute registered. Escrow funds have been frozen.', 'success');
+          loadFarmerOrders(currentFarmerOrdersPage);
+          fetchFarmerWallet();
+        } else {
+          const err = resData?.error || resData?.message || 'Failed to dispute order.';
+          showToast(err, 'error');
+          loadFarmerOrders(currentFarmerOrdersPage);
+        }
+      } catch (e) {
+        console.error('Dispute order error:', e);
+        showToast('Network error while disputing order.', 'error');
+        loadFarmerOrders(currentFarmerOrdersPage);
+      }
     }
-  } catch (e) {
-    console.error('Dispute order error:', e);
-    showToast('Network error while disputing order.', 'error');
-    loadFarmerOrders(currentFarmerOrdersPage);
-  }
+  });
 };
 
 // Lifecycle Initialization

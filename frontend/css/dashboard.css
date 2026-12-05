@@ -733,6 +733,14 @@ input, select, textarea { font: inherit; }
   z-index: 5;
   background: var(--surface);
 }
+:root:not([data-theme="light"]) .modal-footer .btn.ghost,
+[data-theme="dark"] .modal-footer .btn.ghost {
+  color: var(--ink);
+}
+:root:not([data-theme="light"]) .modal-footer .btn.ghost:hover,
+[data-theme="dark"] .modal-footer .btn.ghost:hover {
+  color: var(--clay-deep);
+}
 
 /* Modal alert */
 .modal-alert {

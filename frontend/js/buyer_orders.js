@@ -50,6 +50,14 @@ const buyerNavMarketplace = document.getElementById('buyerNavMarketplace');
 const buyerNavOrders = document.getElementById('buyerNavOrders');
 const toastContainer = document.getElementById('toastContainer');
 
+// DOM Elements: Reusable Order Action Confirmation Modal
+const orderActionModal = document.getElementById('orderActionModal');
+const orderActionModalTitle = document.getElementById('orderActionModalTitle');
+const orderActionModalMessage = document.getElementById('orderActionModalMessage');
+const closeOrderActionModalBtn = document.getElementById('closeOrderActionModalBtn');
+const cancelOrderActionBtn = document.getElementById('cancelOrderActionBtn');
+const confirmOrderActionBtn = document.getElementById('confirmOrderActionBtn');
+
 // DOM Elements: Buyer Orders Table & Controls
 const buyerOrdersTable = document.getElementById('buyerOrdersTable');
 const buyerOrdersTableBody = document.getElementById('buyerOrdersTableBody');
@@ -87,6 +95,8 @@ const buyerOrdersPageSize = 20;
 let totalBuyerOrders = 0;
 let totalBuyerOrdersPages = 1;
 let currentBuyerOrdersStatus = '';
+let pendingBuyerOrderActionHandler = null;
+let isBuyerOrderActionSubmitting = false;
 
 // Crop Taxonomy & Emojis
 function getCropEmoji(cropName) {
@@ -384,69 +394,147 @@ window.handleBuyerConfirmDelivery = async function(orderId, orderNumber) {
   }
 };
 
-window.handleBuyerCancelOrder = async function(orderId, orderNumber) {
-  if (!window.confirm(`Are you sure you want to cancel order ${orderNumber}? Escrow funds will be refunded to your wallet.`)) {
-    return;
+function closeBuyerOrderActionModal() {
+  if (!orderActionModal) return;
+  orderActionModal.classList.add('hidden');
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = false;
+    confirmOrderActionBtn.textContent = 'Confirm';
+    confirmOrderActionBtn.className = 'btn small';
   }
+  pendingBuyerOrderActionHandler = null;
+  isBuyerOrderActionSubmitting = false;
+}
+
+function openBuyerOrderActionModal({ title, message, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+  if (!orderActionModal) return;
+  pendingBuyerOrderActionHandler = onAction;
+  isBuyerOrderActionSubmitting = false;
+
+  if (orderActionModalTitle) orderActionModalTitle.textContent = title;
+  if (orderActionModalMessage) orderActionModalMessage.textContent = message;
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = false;
+    confirmOrderActionBtn.textContent = confirmLabel;
+    confirmOrderActionBtn.className = confirmClass;
+  }
+
+  orderActionModal.classList.remove('hidden');
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.focus();
+  }
+}
+
+async function submitBuyerOrderActionModal() {
+  if (isBuyerOrderActionSubmitting || typeof pendingBuyerOrderActionHandler !== 'function') return;
+
+  const handler = pendingBuyerOrderActionHandler;
+  isBuyerOrderActionSubmitting = true;
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.disabled = true;
+    confirmOrderActionBtn.textContent = 'Processing...';
+  }
+
   try {
-    const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/cancel`, {
-      method: 'POST',
-      headers: getAuthHeaders()
-    });
-    const resData = await resp.json().catch(() => null);
-    if (resp.ok && resData && resData.success) {
-      const refunded = resData.data?.refunded_amount_pkr || 0;
-      if (currentUser) {
-        currentUser.wallet_balance_pkr = (currentUser.wallet_balance_pkr || 0) + refunded;
-        sessionStorage.setItem('agrigrid_user', JSON.stringify(currentUser));
-      }
-      if (headerWalletBalance) {
-        const cur = currentUser ? currentUser.wallet_balance_pkr : (parseFloat(headerWalletBalance.textContent.replace(/[^\d.]/g, '')) || 0);
-        headerWalletBalance.textContent = formatTotalRs(cur);
-      }
-      showToast(resData.message || 'Order cancelled successfully. Funds refunded and crop restored to catalog.', 'success');
-      fetchBuyerOrders(currentBuyerOrdersPage);
-    } else {
-      const err = resData?.error || resData?.message || 'Failed to cancel order.';
-      showToast(err, 'error');
-      fetchBuyerOrders(currentBuyerOrdersPage);
-    }
-  } catch (e) {
-    console.error('Cancel order error:', e);
-    showToast('Network error while cancelling order.', 'error');
-    fetchBuyerOrders(currentBuyerOrdersPage);
+    await handler();
+  } finally {
+    closeBuyerOrderActionModal();
   }
+}
+
+window.handleBuyerCancelOrder = function(orderId, orderNumber) {
+  openBuyerOrderActionModal({
+    title: 'Cancel Order',
+    message: `Are you sure you want to cancel order ${orderNumber}? Escrow funds will be refunded to your wallet.`,
+    confirmLabel: 'Cancel Order',
+    confirmClass: 'btn-danger',
+    onAction: async () => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/cancel`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        const resData = await resp.json().catch(() => null);
+        if (resp.ok && resData && resData.success) {
+          const refunded = resData.data?.refunded_amount_pkr || 0;
+          if (currentUser) {
+            currentUser.wallet_balance_pkr = (currentUser.wallet_balance_pkr || 0) + refunded;
+            sessionStorage.setItem('agrigrid_user', JSON.stringify(currentUser));
+          }
+          if (headerWalletBalance) {
+            const cur = currentUser ? currentUser.wallet_balance_pkr : (parseFloat(headerWalletBalance.textContent.replace(/[^\d.]/g, '')) || 0);
+            headerWalletBalance.textContent = formatTotalRs(cur);
+          }
+          showToast(resData.message || 'Order cancelled successfully. Funds refunded and crop restored to catalog.', 'success');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        } else {
+          const err = resData?.error || resData?.message || 'Failed to cancel order.';
+          showToast(err, 'error');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        }
+      } catch (e) {
+        console.error('Cancel order error:', e);
+        showToast('Network error while cancelling order.', 'error');
+        fetchBuyerOrders(currentBuyerOrdersPage);
+      }
+    }
+  });
 };
 
-window.handleBuyerDisputeOrder = async function(orderId, orderNumber) {
-  if (!window.confirm(`Are you sure you want to flag a formal dispute on order ${orderNumber}? Escrow funds will be frozen.`)) {
-    return;
-  }
-  try {
-    const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/dispute`, {
-      method: 'POST',
-      headers: getAuthHeaders()
-    });
-    const resData = await resp.json().catch(() => null);
-    if (resp.ok && resData && resData.success) {
-      showToast(resData.message || 'Dispute registered. Escrow funds have been frozen.', 'success');
-      fetchBuyerOrders(currentBuyerOrdersPage);
-    } else {
-      const err = resData?.error || resData?.message || 'Failed to dispute order.';
-      showToast(err, 'error');
-      fetchBuyerOrders(currentBuyerOrdersPage);
+window.handleBuyerDisputeOrder = function(orderId, orderNumber) {
+  openBuyerOrderActionModal({
+    title: 'Flag Order Dispute',
+    message: `Are you sure you want to flag a formal dispute on order ${orderNumber}? Escrow funds will be frozen.`,
+    confirmLabel: 'Submit Dispute',
+    confirmClass: 'btn small',
+    onAction: async () => {
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/dispute`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        const resData = await resp.json().catch(() => null);
+        if (resp.ok && resData && resData.success) {
+          showToast(resData.message || 'Dispute registered. Escrow funds have been frozen.', 'success');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        } else {
+          const err = resData?.error || resData?.message || 'Failed to dispute order.';
+          showToast(err, 'error');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+        }
+      } catch (e) {
+        console.error('Dispute order error:', e);
+        showToast('Network error while disputing order.', 'error');
+        fetchBuyerOrders(currentBuyerOrdersPage);
+      }
     }
-  } catch (e) {
-    console.error('Dispute order error:', e);
-    showToast('Network error while disputing order.', 'error');
-    fetchBuyerOrders(currentBuyerOrdersPage);
-  }
+  });
 };
 
 // Initialization
 document.addEventListener('DOMContentLoaded', () => {
   initHeaderProfile();
   fetchBuyerOrders(1);
+
+  if (closeOrderActionModalBtn) {
+    closeOrderActionModalBtn.addEventListener('click', closeBuyerOrderActionModal);
+  }
+  if (cancelOrderActionBtn) {
+    cancelOrderActionBtn.addEventListener('click', closeBuyerOrderActionModal);
+  }
+  if (confirmOrderActionBtn) {
+    confirmOrderActionBtn.addEventListener('click', submitBuyerOrderActionModal);
+  }
+  if (orderActionModal) {
+    orderActionModal.addEventListener('click', (e) => {
+      if (e.target === orderActionModal) closeBuyerOrderActionModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && orderActionModal && !orderActionModal.classList.contains('hidden')) {
+      closeBuyerOrderActionModal();
+    }
+  });
 
   // Status Filter Chips for Buyer Orders
   buyerChips.forEach(chip => {

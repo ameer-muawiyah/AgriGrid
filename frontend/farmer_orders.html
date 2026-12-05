@@ -168,6 +168,32 @@
     </section>
   </main>
 
+  <!-- Reusable Order Action Confirmation / Dispute Modal -->
+  <div id="orderActionModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="orderActionModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="orderActionModalTitle">Confirm Action</h3>
+        <button type="button" id="closeOrderActionModalBtn" class="modal-close" title="Close dialog" aria-label="Close dialog">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="orderActionModalAlert" class="modal-alert hidden"></div>
+        <p id="orderActionModalMessage" style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line;"></p>
+        <div id="orderActionReasonWrap" class="form-field hidden" style="margin-top: 14px; margin-bottom: 0;">
+          <label for="orderActionReasonInput">Dispute Reason <span style="color: var(--clay);">*</span></label>
+          <input type="text" id="orderActionReasonInput" placeholder="Describe the reason for disputing this delivery...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancelOrderActionBtn" class="btn ghost small">Cancel</button>
+        <button type="button" id="confirmOrderActionBtn" class="btn small">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Notification Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
