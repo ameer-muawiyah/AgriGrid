@@ -18,8 +18,11 @@ Seed Accounts
      â””â”€ Farmer profile: "Green Acres Organic Field"
      â””â”€ 2 active crop listings (Wheat, Tomato)
 
-  2. sara_buyer     | role: buyer           | password: BuyerPass1   (hashed)
-     â””â”€ No farmer profile â€” used to verify RBAC 403 rejection in Run 3.
+  2. sara_buyer       | role: buyer           | password: BuyerPass1   (hashed)
+     └─ No farmer profile — used to verify RBAC 403 rejection in Run 3.
+
+  3. ali_transporter  | role: transporter     | password: TransPass1   (hashed)
+     └─ Transporter profile row in transporters; no wallet row (D-INC3-01).
 
 Execution Boundary
 ------------------
@@ -79,9 +82,12 @@ def hash_password(plaintext: str) -> str:
 # ---------------------------------------------------------------------------
 SEED_USERS = [
     # (username, plaintext_password, role, email)
-    ("tahir_farmer", "FarmSecure1",  "farmer", "tahir@greenacres.pk"),
-    ("sara_buyer",   "BuyerPass1",   "buyer",  "sara@agrobuyer.pk"),
+    ("tahir_farmer",    "FarmSecure1", "farmer",      "tahir@greenacres.pk"),
+    ("sara_buyer",      "BuyerPass1",  "buyer",       "sara@agrobuyer.pk"),
+    ("ali_transporter", "TransPass1",  "transporter", "ali@agrigridlogistics.pk"),
 ]
+
+SEED_TRANSPORTER_USERNAMES = ("ali_transporter",)
 
 SEED_FARMER_PROFILE = {
     # keyed by username
@@ -249,8 +255,56 @@ def seed_data(conn: sqlite3.Connection) -> None:
                     f"(id={cursor.lastrowid}, farmer_id={fid})"
                 )
 
+    seed_transporter_profiles(conn, user_ids)
+
     conn.commit()
     print("\n[OK]    Seed transaction committed successfully.")
+
+
+def seed_transporter_profiles(
+    conn: sqlite3.Connection,
+    user_ids: dict[str, int] | None = None,
+) -> None:
+    """
+    Idempotently seed `transporters` rows for transporter seed users once
+    migration 005 has created the `transporters` table. No wallet row is seeded.
+    """
+    cursor = conn.cursor()
+    tbl = cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transporters'"
+    ).fetchone()
+    if not tbl:
+        return
+
+    print("\n[SEED]  Inserting transporter profiles ...")
+    for username in SEED_TRANSPORTER_USERNAMES:
+        uid = user_ids.get(username) if user_ids else None
+        if uid is None:
+            row = cursor.execute(
+                "SELECT id FROM users WHERE username = ? AND role = 'transporter'",
+                (username,),
+            ).fetchone()
+            uid = row[0] if row else None
+        if uid is None:
+            print(f"        WARN  transporters -> no user_id for '{username}', skipping.")
+            continue
+
+        existing = cursor.execute(
+            "SELECT id FROM transporters WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+        if existing:
+            print(
+                f"        SKIP  transporters -> '{username}' profile "
+                f"(already exists, id={existing[0]})"
+            )
+            continue
+
+        cursor.execute("INSERT INTO transporters (user_id) VALUES (?)", (uid,))
+        print(
+            f"        INSERT transporters -> '{username}' "
+            f"(id={cursor.lastrowid}, user_id={uid})"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -352,15 +406,16 @@ def verify(conn: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> None:
+    target_db = sys.argv[1] if len(sys.argv) > 1 else DB_PATH
     print("=" * 60)
-    print("  AGRI-GRID DB INITIALIZER  â€”  Increment 1")
+    print("  AGRI-GRID DB INITIALIZER  —  Increment 1–3")
     print("=" * 60)
-    print(f"  Target DB : {DB_PATH}")
+    print(f"  Target DB : {target_db}")
     print(f"  Schema    : {SCHEMA_PATH}")
     print()
 
     # Open (or create) the database file
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(target_db)
 
     # Enable FK enforcement for this connection (schema.sql also sets it,
     # but executescript() doesn't retain PRAGMA state across connections).
@@ -380,8 +435,17 @@ def main() -> None:
 
     # Invoke migration runner to ensure DB is migrated to current schema version
     migrate_script = os.path.join(SCRIPT_DIR, "migrate.py")
-    subprocess.run([sys.executable, migrate_script], check=True)
+    subprocess.run([sys.executable, migrate_script, target_db], check=True)
     print("Database migrated to current schema version.")
+
+    # Seed transporter profile rows (table created by migration 005)
+    post_conn = sqlite3.connect(target_db)
+    post_conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        seed_transporter_profiles(post_conn)
+        post_conn.commit()
+    finally:
+        post_conn.close()
 
 
 if __name__ == "__main__":
