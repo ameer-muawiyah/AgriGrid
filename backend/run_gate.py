@@ -46,7 +46,7 @@ SUITES: list[tuple[str, int]] = [
     ("test_escrow_orders.py", 18),
     ("test_yield_telemetry.py", 11),
     ("test_farmer_wallet.py", 4),
-    ("test_ai_explainer.py", 8),
+    ("test_ai_explainer.py", 14),
 ]
 
 RESULTS_PATTERN = re.compile(

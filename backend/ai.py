@@ -15,10 +15,11 @@ ai_explanations cache keyed by forecast_id, and delegates cache misses to
 services.ai_service.explain_forecast() using cached/fixture telemetry.
 """
 
-from flask import Blueprint, current_app, g, jsonify, request
+import json
+from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
 
 from auth import token_required
-from services.ai_service import explain_forecast
+from services.ai_service import stream_explanation
 from services.telemetry_service import (
     fetch_soil,
     fetch_weather,
@@ -27,6 +28,16 @@ from services.telemetry_service import (
 )
 
 ai_bp = Blueprint("ai", __name__, url_prefix="/api/ai")
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+}
+
+
+def _format_sse(event: dict) -> str:
+    """Format a single Server-Sent Event frame."""
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
 @ai_bp.route("/explain-forecast", methods=["POST"])
@@ -81,14 +92,17 @@ def explain_yield_forecast():
         (forecast_id,),
     ).fetchone()
     if cached:
-        return jsonify({
-            "success": True,
-            "data": {
-                "forecast_id": forecast_id,
-                "explanation": cached["explanation_text"],
-                "source": "cached",
-            },
-        }), 200
+        event_frame = _format_sse({
+            "type": "done",
+            "source": "cached",
+            "explanation": cached["explanation_text"],
+        })
+        return Response(
+            event_frame,
+            status=200,
+            mimetype="text/event-stream",
+            headers=_SSE_HEADERS,
+        )
 
     # Resolve telemetry at listing's GPS (cache hit in telemetry_cache, or offline fixture)
     has_gps = row["gps_latitude"] is not None and row["gps_longitude"] is not None
@@ -114,22 +128,28 @@ def explain_yield_forecast():
         "generated_at": row["generated_at"],
     }
 
-    result = explain_forecast(forecast_dict, weather_data, soil_data)
+    @stream_with_context
+    def _generate_sse():
+        stream_gen = stream_explanation(forecast_dict, weather_data, soil_data)
+        try:
+            for ev in stream_gen:
+                if ev["type"] == "done":
+                    # Persist final verified explanation (llm or template) BEFORE sending 'done'
+                    db.execute(
+                        """
+                        INSERT OR IGNORE INTO ai_explanations (forecast_id, explanation_text, source)
+                        VALUES (?, ?, ?)
+                        """,
+                        (forecast_id, ev["explanation"], ev["source"]),
+                    )
+                    db.commit()
+                yield _format_sse(ev)
+        finally:
+            stream_gen.close()
 
-    db.execute(
-        """
-        INSERT OR IGNORE INTO ai_explanations (forecast_id, explanation_text, source)
-        VALUES (?, ?, ?)
-        """,
-        (forecast_id, result["explanation"], result["source"]),
+    return Response(
+        _generate_sse(),
+        status=200,
+        mimetype="text/event-stream",
+        headers=_SSE_HEADERS,
     )
-    db.commit()
-
-    return jsonify({
-        "success": True,
-        "data": {
-            "forecast_id": forecast_id,
-            "explanation": result["explanation"],
-            "source": result["source"],
-        },
-    }), 200

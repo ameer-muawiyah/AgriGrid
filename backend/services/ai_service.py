@@ -172,6 +172,9 @@ def _extract_allowed_numbers(
     for part in re.findall(r"\d+", harvest_date):
         allowed.append(float(part))
 
+    # Prompt's own 14-day rainfall window ("Rainfall (14 days)")
+    allowed.append(14.0)
+
     return allowed
 
 
@@ -188,6 +191,52 @@ def _passes_number_guard(
         if not any(math.isclose(num, ref, rel_tol=0.0, abs_tol=1e-6) for ref in allowed):
             return False
     return True
+
+
+def _build_chat_request_body(
+    forecast: dict[str, Any],
+    weather: dict[str, Any],
+    soil: dict[str, Any],
+    *,
+    stream: bool,
+) -> dict[str, Any]:
+    """Build pinned Ollama /api/chat payload (§4.3)."""
+    return {
+        "model": _get_ollama_model(),
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _build_user_message(forecast, weather, soil)},
+        ],
+        "stream": stream,
+        "options": {
+            "temperature": 0.3,
+            "num_predict": 150,
+        },
+    }
+
+
+def _guard_reply(
+    raw_content: str | None,
+    forecast: dict[str, Any],
+    weather: dict[str, Any],
+    soil: dict[str, Any],
+) -> dict[str, str]:
+    """Apply markdown strip, length check, and number guard; fall back cleanly on failure."""
+    fallback_text = build_template_fallback(forecast)
+    if not isinstance(raw_content, str):
+        logger.warning("Ollama response missing string message.content")
+        return {"explanation": fallback_text, "source": "template"}
+
+    cleaned = _strip_markdown(raw_content)
+    if not cleaned or len(cleaned) > MAX_REPLY_CHARS:
+        logger.warning("Ollama reply rejected by length/empty check (len=%d)", len(cleaned))
+        return {"explanation": fallback_text, "source": "template"}
+
+    if not _passes_number_guard(cleaned, forecast, weather, soil):
+        logger.warning("Ollama reply rejected by number guard: %s", cleaned)
+        return {"explanation": fallback_text, "source": "template"}
+
+    return {"explanation": cleaned, "source": "llm"}
 
 
 def explain_forecast(
@@ -214,22 +263,8 @@ def explain_forecast(
     if not base_url:
         return {"explanation": fallback_text, "source": "template"}
 
-    model = _get_ollama_model()
     read_timeout = _get_read_timeout_s()
-    user_message = _build_user_message(forecast, weather, soil)
-
-    request_body = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
-        ],
-        "stream": False,
-        "options": {
-            "temperature": 0.3,
-            "num_predict": 150,
-        },
-    }
+    request_body = _build_chat_request_body(forecast, weather, soil, stream=False)
 
     try:
         resp = requests.post(
@@ -243,20 +278,86 @@ def explain_forecast(
 
         body = resp.json()
         raw_content = (body.get("message") or {}).get("content")
-        if not isinstance(raw_content, str):
-            logger.warning("Ollama response missing string message.content")
-            return {"explanation": fallback_text, "source": "template"}
-
-        cleaned = _strip_markdown(raw_content)
-        if not cleaned or len(cleaned) > MAX_REPLY_CHARS:
-            logger.warning("Ollama reply rejected by length/empty check (len=%d)", len(cleaned))
-            return {"explanation": fallback_text, "source": "template"}
-
-        if not _passes_number_guard(cleaned, forecast, weather, soil):
-            logger.warning("Ollama reply rejected by number guard: %s", cleaned)
-            return {"explanation": fallback_text, "source": "template"}
-
-        return {"explanation": cleaned, "source": "llm"}
+        return _guard_reply(raw_content, forecast, weather, soil)
     except Exception as exc:
         logger.warning("Ollama explanation fallback triggered: %s", exc)
         return {"explanation": fallback_text, "source": "template"}
+
+
+def stream_explanation(
+    forecast: dict[str, Any],
+    weather: dict[str, Any],
+    soil: dict[str, Any],
+):
+    """
+    Stream Ollama's NDJSON /api/chat reply piece-by-piece, then run the output guard
+    on the finished accumulated text.
+
+    Yields events:
+      {"type": "chunk", "text": <piece>}
+      {"type": "done", "explanation": <final_text>, "source": "llm" | "template"}
+
+    Never raises an unhandled exception; yields a single 'done' template event on
+    pre-stream failures or appends a final 'done' template event if the stream fails
+    mid-way or fails the output guard.
+    """
+    import json
+
+    fallback_text = build_template_fallback(forecast)
+
+    if not _is_ai_enabled():
+        yield {"type": "done", "explanation": fallback_text, "source": "template"}
+        return
+
+    base_url = _get_ollama_base_url()
+    if not base_url:
+        yield {"type": "done", "explanation": fallback_text, "source": "template"}
+        return
+
+    read_timeout = _get_read_timeout_s()
+    request_body = _build_chat_request_body(forecast, weather, soil, stream=True)
+    resp = None
+    chunks: list[str] = []
+
+    try:
+        resp = requests.post(
+            f"{base_url}/api/chat",
+            json=request_body,
+            timeout=(CONNECT_TIMEOUT_S, read_timeout),
+            stream=True,
+        )
+        if resp.status_code != 200:
+            logger.warning("Ollama streaming returned HTTP %s", resp.status_code)
+            yield {"type": "done", "explanation": fallback_text, "source": "template"}
+            return
+
+        for raw_line in resp.iter_lines():
+            if not raw_line:
+                continue
+            if isinstance(raw_line, bytes):
+                raw_line = raw_line.decode("utf-8")
+            line_obj = json.loads(raw_line)
+            if line_obj.get("done") is True:
+                break
+            msg = line_obj.get("message")
+            if isinstance(msg, dict):
+                piece = msg.get("content")
+                if isinstance(piece, str) and piece:
+                    chunks.append(piece)
+                    yield {"type": "chunk", "text": piece}
+
+        guarded = _guard_reply("".join(chunks), forecast, weather, soil)
+        yield {
+            "type": "done",
+            "explanation": guarded["explanation"],
+            "source": guarded["source"],
+        }
+    except Exception as exc:
+        logger.warning("Ollama streaming explanation fallback triggered: %s", exc)
+        yield {"type": "done", "explanation": fallback_text, "source": "template"}
+    finally:
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass

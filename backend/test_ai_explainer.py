@@ -2,25 +2,34 @@
 Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    test_ai_explainer.py
 Module:  AI Forecast Explainer Verification Suite (Branch: feature/ai-forecast-explainer)
-Version: 2.0  (Experimental AI Explanation Layer)
+Version: 3.0  (Experimental AI Explanation Layer + Live SSE Streaming)
 Author:  Hasnain Hamza (Core Backend Engineer)
 Date:    2026-12-05
-Source:  AgriGrid AI Forecast Explainer Spec (§4, §5)
+Source:  AgriGrid AI Forecast Explainer Spec (Part 1 §4–§5 & Part 3a §4–§5)
 
-Test Coverage (8 Tests)
------------------------
-  TC-AI-01  AI_ENABLED=0 returns 200, template text, source='template', no HTTP call attempted
-  TC-AI-02  Mocked Ollama reply -> 200, source='llm', persisted in ai_explanations; 2nd call -> source='cached'
-  TC-AI-03  Mocked Ollama ConnectionError & Timeout -> 200, template text, source='template'
-  TC-AI-04  Mocked reply with invented number -> rejected by number guard -> template returned
-  TC-AI-05  RBAC & input guards: buyer 403, missing/invalid forecast_id 400, nonexistent 404, non-owner 404, anon 401
-  TC-AI-06  Yield forecast row in yield_forecasts is byte-identical before/after; no new forecast row created
-  TC-AI-07  Repeat prediction (88% -> 94%) gets fresh explanation keyed by forecast_id
-  TC-AI-08  Prompt pinning: request sent to Ollama /api/chat includes system instruction & forecast numbers
+Test Coverage (14 Tests)
+------------------------
+  Part 1 (Non-streaming + SSE Endpoint Regression)
+    TC-AI-01  AI_ENABLED=0 returns template without HTTP call (explain_forecast & SSE endpoint)
+    TC-AI-02  Mocked Ollama reply -> source='llm', persisted in ai_explanations; 2nd call -> source='cached'
+    TC-AI-03  Mocked Ollama ConnectionError & Timeout -> template fallback cleanly (200)
+    TC-AI-04  Mocked reply with invented yield (99999 kg) -> rejected by number guard -> template returned
+    TC-AI-05  RBAC & input guards: buyer 403, missing/invalid forecast_id 400, nonexistent 404, non-owner 404, anon 401
+    TC-AI-06  Yield forecast row in yield_forecasts is byte-identical before/after; no new forecast row created
+    TC-AI-07  Repeat prediction (88% -> 94%) gets fresh explanation keyed by forecast_id
+    TC-AI-08  Prompt pinning: request sent to Ollama /api/chat includes system instruction & forecast numbers
+
+  Part 3a (14-Day Prompt Window + Live SSE Streaming)
+    TC-AI-09  Reply containing "14 days" passes the number guard (14-day prompt window whitelist)
+    TC-AI-10  Mocked NDJSON stream -> SSE chunks assemble in order; final done has source='llm' & persisted
+    TC-AI-11  Mocked stream with invented number (100% vs 94%) -> done has source='template'; template persisted
+    TC-AI-12  Mocked stream raising mid-way after chunks -> final done has source='template'
+    TC-AI-13  Cache hit -> single SSE done event with source='cached', zero chunks, no Ollama HTTP call
+    TC-AI-14  AI_ENABLED=0 -> single SSE done event with source='template', zero chunks, no HTTP call attempted
 
 Usage
 -----
-  Run via isolated gate runner (recommended) or with AGRIGRID_DB_PATH pointed at a temp DB copy.
+  Run via isolated gate runner: python backend/run_gate.py
 """
 
 import os
@@ -29,6 +38,7 @@ import sys
 # Force offline telemetry fixtures for determinism across the suite
 os.environ["AGRIGRID_OFFLINE_MODE"] = "1"
 
+import json
 import sqlite3
 import threading
 import time
@@ -214,25 +224,72 @@ def _create_crop_and_forecast(
 
 
 def _mock_ollama_ok(reply_text: str) -> MagicMock:
+    """Mock supporting both non-streaming .json() and streaming .iter_lines()."""
     resp = MagicMock()
     resp.status_code = 200
     resp.json.return_value = {"message": {"role": "assistant", "content": reply_text}}
+    mid = max(1, len(reply_text) // 2)
+    pieces = [reply_text[:mid], reply_text[mid:]] if len(reply_text) > 1 else [reply_text]
+    lines = [
+        json.dumps({"message": {"content": piece}, "done": False}).encode("utf-8")
+        for piece in pieces if piece
+    ]
+    lines.append(json.dumps({"message": {"content": ""}, "done": True}).encode("utf-8"))
+    resp.iter_lines.return_value = iter(lines)
     return resp
 
 
+def _mock_ollama_stream(pieces: list[str], fail_after: int | None = None) -> MagicMock:
+    """Mock Ollama NDJSON stream yielding pieces in order, optionally raising mid-way."""
+    resp = MagicMock()
+    resp.status_code = 200
+
+    def _gen():
+        for idx, piece in enumerate(pieces):
+            if fail_after is not None and idx >= fail_after:
+                raise requests.exceptions.ConnectionError("Ollama stream aborted mid-way")
+            yield json.dumps({"message": {"content": piece}, "done": False}).encode("utf-8")
+        yield json.dumps({"message": {"content": ""}, "done": True}).encode("utf-8")
+
+    resp.iter_lines.return_value = _gen()
+    return resp
+
+
+def _parse_sse_events(resp: requests.Response) -> list[dict]:
+    """Validate SSE headers and parse all `data: <json>\\n\\n` events."""
+    assert resp.status_code == 200, f"Expected HTTP 200, got {resp.status_code}: {resp.text}"
+    ctype = resp.headers.get("Content-Type", "")
+    assert "text/event-stream" in ctype, f"Expected text/event-stream Content-Type, got {ctype}"
+    assert resp.headers.get("Cache-Control") == "no-cache"
+    assert resp.headers.get("X-Accel-Buffering") == "no"
+
+    raw = resp.content.decode("utf-8")
+    events: list[dict] = []
+    for block in raw.split("\n\n"):
+        block = block.strip()
+        if not block:
+            continue
+        assert block.startswith("data: "), f"Unexpected SSE line: {block!r}"
+        events.append(json.loads(block[len("data: "):]))
+    return events
+
+
 # ===========================================================================
-# TEST CASES (TC-AI-01 .. TC-AI-08)
+# TEST CASES (TC-AI-01 .. TC-AI-14)
 # ===========================================================================
 
 def tc_ai_01_flag_off_returns_template_no_http():
-    """TC-AI-01: AI_ENABLED=0 -> 200, template text, source='template', no HTTP call attempted."""
+    """TC-AI-01: AI_ENABLED=0 -> template text, source='template', no HTTP call attempted."""
     _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Wheat", acreage=10.0, lat=31.01, lon=71.01)
     forecast_id = fc["forecast_id"]
+    weather = {"temperature_c": 28.5, "relative_humidity_pct": 55.0, "cumulative_precipitation_14d_mm": 12.4}
+    soil = {"topsoil_moisture_vol_pct": 24.5, "soil_ph": 7.4}
 
     prev_flag = os.environ.get("AI_ENABLED")
     os.environ["AI_ENABLED"] = "0"
     try:
         with patch.object(ai_service.requests, "post") as mock_post:
+            direct = ai_service.explain_forecast(fc, weather, soil)
             r = _http.post(
                 f"{API_BASE_URL}/ai/explain-forecast",
                 headers=_auth(_tahir_token),
@@ -245,21 +302,21 @@ def tc_ai_01_flag_off_returns_template_no_http():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    body = r.json()
-    data = body.get("data", {})
+    events = _parse_sse_events(r)
+    done = events[-1] if events else {}
     ok = (
-        r.status_code == 200
-        and body.get("success") is True
-        and data.get("forecast_id") == forecast_id
-        and data.get("source") == "template"
-        and "standard summary" in (data.get("explanation") or "")
+        direct.get("source") == "template"
+        and len(events) == 1
+        and done.get("type") == "done"
+        and done.get("source") == "template"
+        and "standard summary" in (done.get("explanation") or "")
         and no_http
     )
-    _check("TC-AI-01", "AI_ENABLED=0 returns 200 template without HTTP call", ok, f"status={r.status_code} source={data.get('source')} http_calls={0 if no_http else 'NONZERO'}")
+    _check("TC-AI-01", "AI_ENABLED=0 returns template without HTTP call", ok, f"direct={direct.get('source')} sse_source={done.get('source')} http_calls={0 if no_http else 'NONZERO'}")
 
 
 def tc_ai_02_mocked_llm_then_cached():
-    """TC-AI-02: Mocked Ollama reply -> 200 source='llm', persisted; 2nd call -> source='cached', identical text, no 2nd HTTP call."""
+    """TC-AI-02: Mocked Ollama reply -> source='llm', persisted; 2nd call -> source='cached', identical text, no 2nd HTTP call."""
     _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Wheat", acreage=12.5, lat=31.02, lon=71.02)
     forecast_id = fc["forecast_id"]
     canned = (
@@ -289,8 +346,10 @@ def tc_ai_02_mocked_llm_then_cached():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    d1 = r1.json().get("data", {})
-    d2 = r2.json().get("data", {})
+    ev1 = _parse_sse_events(r1)
+    ev2 = _parse_sse_events(r2)
+    d1 = ev1[-1] if ev1 else {}
+    d2 = ev2[-1] if ev2 else {}
 
     conn = _get_db_conn()
     db_row = conn.execute(
@@ -300,12 +359,8 @@ def tc_ai_02_mocked_llm_then_cached():
     conn.close()
 
     ok = (
-        r1.status_code == 200
-        and r2.status_code == 200
-        and d1.get("source") == "llm"
-        and d2.get("source") == "cached"
-        and d1.get("explanation") == canned
-        and d2.get("explanation") == canned
+        d1.get("type") == "done" and d1.get("source") == "llm" and d1.get("explanation") == canned
+        and d2.get("type") == "done" and d2.get("source") == "cached" and d2.get("explanation") == canned
         and call_count == 1
         and db_row is not None
         and db_row["source"] == "llm"
@@ -340,13 +395,13 @@ def tc_ai_03_ollama_down_and_timeout_fallback():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    d_conn = r_conn.json().get("data", {})
-    d_tout = r_tout.json().get("data", {})
+    ev_conn = _parse_sse_events(r_conn)
+    ev_tout = _parse_sse_events(r_tout)
+    d_conn = ev_conn[-1] if ev_conn else {}
+    d_tout = ev_tout[-1] if ev_tout else {}
     ok = (
-        r_conn.status_code == 200
-        and d_conn.get("source") == "template"
+        d_conn.get("source") == "template"
         and "standard summary" in (d_conn.get("explanation") or "")
-        and r_tout.status_code == 200
         and d_tout.get("source") == "template"
         and "standard summary" in (d_tout.get("explanation") or "")
     )
@@ -376,10 +431,10 @@ def tc_ai_04_invented_number_rejected():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    d = r.json().get("data", {})
+    events = _parse_sse_events(r)
+    d = events[-1] if events else {}
     ok = (
-        r.status_code == 200
-        and d.get("source") == "template"
+        d.get("source") == "template"
         and "99999" not in (d.get("explanation") or "")
         and "standard summary" in (d.get("explanation") or "")
     )
@@ -478,8 +533,7 @@ def tc_ai_07_repeat_predict_gets_fresh_explanation():
     listing_id, fc1 = _create_crop_and_forecast(_tahir_token, crop_name="Sugarcane", acreage=4.0, lat=31.08, lon=71.08)
     assert fc1["confidence_score_pct"] == 88
 
-    # Repeat predict -> telemetry cache hit -> confidence rises to 94%
-    r_pred2 = requests.post(
+    r_pred2 = _http.post(
         f"{API_BASE_URL}/yield/predict",
         headers=_auth(_tahir_token),
         json={"listing_id": listing_id},
@@ -512,11 +566,10 @@ def tc_ai_07_repeat_predict_gets_fresh_explanation():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    d1 = r1.json().get("data", {})
-    d2 = r2.json().get("data", {})
+    d1 = _parse_sse_events(r1)[-1]
+    d2 = _parse_sse_events(r2)[-1]
     ok = (
-        r1.status_code == 200 and r2.status_code == 200
-        and d1.get("source") == "llm" and d2.get("source") == "llm"
+        d1.get("source") == "llm" and d2.get("source") == "llm"
         and "88%" in (d1.get("explanation") or "")
         and "94%" in (d2.get("explanation") or "")
         and d1.get("explanation") != d2.get("explanation")
@@ -529,18 +582,28 @@ def tc_ai_08_prompt_pinning():
     """TC-AI-08: Exact prompt sent to Ollama /api/chat contains forecast numbers & pinned system instruction."""
     _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Wheat", acreage=11.0, lat=31.09, lon=71.09)
     canned = f"Your Wheat on {fc['acreage']} acres is forecast at {fc['predicted_yield_kg']} kg."
+    weather = {"temperature_c": 28.5, "relative_humidity_pct": 55.0, "cumulative_precipitation_14d_mm": 12.4}
+    soil = {"topsoil_moisture_vol_pct": 24.5, "soil_ph": 7.4}
 
     prev_flag = os.environ.get("AI_ENABLED")
     os.environ["AI_ENABLED"] = "1"
-    captured: dict = {}
+    captured_sync: dict = {}
+    captured_stream: dict = {}
     try:
-        def _capture_post(url, json=None, timeout=None, **kwargs):
-            captured["url"] = url
-            captured["json"] = json
-            captured["timeout"] = timeout
+        def _cap_sync(url, json=None, timeout=None, **kwargs):
+            captured_sync["url"] = url
+            captured_sync["json"] = json
             return _mock_ollama_ok(canned)
 
-        with patch.object(ai_service.requests, "post", side_effect=_capture_post):
+        def _cap_stream(url, json=None, timeout=None, **kwargs):
+            captured_stream["url"] = url
+            captured_stream["json"] = json
+            return _mock_ollama_ok(canned)
+
+        with patch.object(ai_service.requests, "post", side_effect=_cap_sync):
+            sync_res = ai_service.explain_forecast(fc, weather, soil)
+
+        with patch.object(ai_service.requests, "post", side_effect=_cap_stream):
             r = _http.post(
                 f"{API_BASE_URL}/ai/explain-forecast",
                 headers=_auth(_tahir_token),
@@ -552,29 +615,284 @@ def tc_ai_08_prompt_pinning():
         else:
             os.environ["AI_ENABLED"] = prev_flag
 
-    req_json = captured.get("json") or {}
-    msgs = req_json.get("messages") or []
-    sys_msg = msgs[0].get("content", "") if len(msgs) > 0 else ""
-    usr_msg = msgs[1].get("content", "") if len(msgs) > 1 else ""
-    opts = req_json.get("options") or {}
+    def _valid_req(cap: dict, expect_stream: bool) -> bool:
+        req_json = cap.get("json") or {}
+        msgs = req_json.get("messages") or []
+        sys_msg = msgs[0].get("content", "") if len(msgs) > 0 else ""
+        usr_msg = msgs[1].get("content", "") if len(msgs) > 1 else ""
+        opts = req_json.get("options") or {}
+        return (
+            str(cap.get("url", "")).endswith("/api/chat")
+            and "Use ONLY the numbers given" in sys_msg
+            and str(fc["crop_name"]) in usr_msg
+            and str(fc["acreage"]) in usr_msg
+            and str(fc["predicted_yield_kg"]) in usr_msg
+            and str(fc["confidence_score_pct"]) in usr_msg
+            and str(fc["predicted_harvest_date"]) in usr_msg
+            and str(fc["environmental_index"]) in usr_msg
+            and "28.5" in usr_msg
+            and "24.5" in usr_msg
+            and "7.4" in usr_msg
+            and opts == {"temperature": 0.3, "num_predict": 150}
+            and req_json.get("stream") is expect_stream
+        )
 
     ok = (
-        r.status_code == 200
-        and str(captured.get("url", "")).endswith("/api/chat")
-        and "Use ONLY the numbers given" in sys_msg
-        and str(fc["crop_name"]) in usr_msg
-        and str(fc["acreage"]) in usr_msg
-        and str(fc["predicted_yield_kg"]) in usr_msg
-        and str(fc["confidence_score_pct"]) in usr_msg
-        and str(fc["predicted_harvest_date"]) in usr_msg
-        and str(fc["environmental_index"]) in usr_msg
-        and "28.5" in usr_msg
-        and "24.5" in usr_msg
-        and "7.4" in usr_msg
-        and opts == {"temperature": 0.3, "num_predict": 150}
-        and req_json.get("stream") is False
+        sync_res.get("source") == "llm"
+        and r.status_code == 200
+        and _valid_req(captured_sync, expect_stream=False)
+        and _valid_req(captured_stream, expect_stream=True)
     )
-    _check("TC-AI-08", "Pinned system instruction, telemetry/forecast numbers & options verified", ok, f"url={captured.get('url')} opts={opts}")
+    _check("TC-AI-08", "Pinned system instruction, telemetry/forecast numbers & options verified (sync & stream)", ok, f"url={captured_stream.get('url')}")
+
+
+def tc_ai_09_14_day_window_passes_guard():
+    """TC-AI-09: A reply containing '14 days' passes the number guard (14-day prompt window whitelist)."""
+    _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Tomato", acreage=5.0, lat=31.10, lon=71.10)
+    reply_14d = (
+        f"Your Tomato crop on {fc['acreage']} acres is forecast at {fc['predicted_yield_kg']} kg "
+        f"with {fc['confidence_score_pct']}% confidence. Rainfall over the past 14 days was 12.4 mm."
+    )
+    weather = {"temperature_c": 28.5, "relative_humidity_pct": 55.0, "cumulative_precipitation_14d_mm": 12.4}
+    soil = {"topsoil_moisture_vol_pct": 24.5, "soil_ph": 7.4}
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "1"
+    try:
+        with patch.object(ai_service.requests, "post", return_value=_mock_ollama_ok(reply_14d)):
+            direct = ai_service.explain_forecast(fc, weather, soil)
+        with patch.object(ai_service.requests, "post", return_value=_mock_ollama_ok(reply_14d)):
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": fc["forecast_id"]},
+            )
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    done = _parse_sse_events(r)[-1]
+    ok = (
+        direct.get("source") == "llm"
+        and done.get("source") == "llm"
+        and "14 days" in (done.get("explanation") or "")
+    )
+    _check("TC-AI-09", "Reply containing '14 days' passes number guard", ok, f"direct={direct.get('source')} sse_source={done.get('source')}")
+
+
+def tc_ai_10_sse_stream_assembles_chunks_and_persists():
+    """TC-AI-10: Mocked NDJSON stream -> SSE chunk events assemble in order; final done has source='llm' & persisted."""
+    _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Wheat", acreage=10.0, lat=31.12, lon=71.12)
+    forecast_id = fc["forecast_id"]
+    pieces = [
+        f"Your Wheat crop on {fc['acreage']} acres ",
+        f"is forecast to yield {fc['predicted_yield_kg']} kg ",
+        f"with {fc['confidence_score_pct']}% confidence. ",
+        "Conditions look favorable for steady growth.",
+    ]
+    expected_full = "".join(pieces)
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "1"
+    try:
+        with patch.object(ai_service.requests, "post", return_value=_mock_ollama_stream(pieces)):
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": forecast_id},
+            )
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    events = _parse_sse_events(r)
+    chunk_texts = [ev["text"] for ev in events if ev.get("type") == "chunk"]
+    done_events = [ev for ev in events if ev.get("type") == "done"]
+
+    conn = _get_db_conn()
+    db_row = conn.execute(
+        "SELECT explanation_text, source FROM ai_explanations WHERE forecast_id = ?",
+        (forecast_id,),
+    ).fetchone()
+    conn.close()
+
+    ok = (
+        len(chunk_texts) == len(pieces)
+        and "".join(chunk_texts) == expected_full
+        and len(done_events) == 1
+        and events[-1].get("type") == "done"
+        and done_events[0].get("source") == "llm"
+        and done_events[0].get("explanation") == expected_full
+        and db_row is not None
+        and db_row["source"] == "llm"
+        and db_row["explanation_text"] == expected_full
+    )
+    _check("TC-AI-10", "NDJSON stream yields ordered SSE chunks, done='llm', and persists full text", ok, f"chunks={len(chunk_texts)} done_src={done_events[0].get('source') if done_events else None}")
+
+
+def tc_ai_11_stream_invented_number_rejected_template_persisted():
+    """TC-AI-11: Stream containing invented number (100% vs 94%) -> done has source='template'; template (not draft) persisted."""
+    listing_id, fc_88 = _create_crop_and_forecast(_tahir_token, crop_name="Tomato", acreage=5.0, lat=31.13, lon=71.13)
+    assert fc_88["confidence_score_pct"] == 88
+    r_94 = _http.post(
+        f"{API_BASE_URL}/yield/predict",
+        headers=_auth(_tahir_token),
+        json={"listing_id": listing_id},
+    )
+    assert r_94.status_code == 200
+    fc_94 = r_94.json()["data"]
+    assert fc_94["confidence_score_pct"] == 94
+
+    bad_pieces = [
+        f"Your Tomato crop on {fc_94['acreage']} acres is forecast at {fc_94['predicted_yield_kg']} kg ",
+        "with 100% confidence.",
+    ]
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "1"
+    try:
+        with patch.object(ai_service.requests, "post", return_value=_mock_ollama_stream(bad_pieces)):
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": fc_94["forecast_id"]},
+            )
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    events = _parse_sse_events(r)
+    done = events[-1]
+
+    conn = _get_db_conn()
+    db_row = conn.execute(
+        "SELECT explanation_text, source FROM ai_explanations WHERE forecast_id = ?",
+        (fc_94["forecast_id"],),
+    ).fetchone()
+    conn.close()
+
+    ok = (
+        done.get("type") == "done"
+        and done.get("source") == "template"
+        and "100%" not in (done.get("explanation") or "")
+        and "standard summary" in (done.get("explanation") or "")
+        and db_row is not None
+        and db_row["source"] == "template"
+        and db_row["explanation_text"] == done.get("explanation")
+    )
+    _check("TC-AI-11", "Streamed hallucination (100% vs 94%) rejected; template sent & persisted", ok, f"done_src={done.get('source')} db_src={db_row['source'] if db_row else None}")
+
+
+def tc_ai_12_stream_midway_error_falls_back_to_template():
+    """TC-AI-12: Mocked stream raising mid-way after chunks -> final done has source='template'."""
+    _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Rice", acreage=6.0, lat=31.14, lon=71.14)
+    pieces = [
+        f"Your Rice crop on {fc['acreage']} acres ",
+        "started well, and ",
+        "never reaches this third piece",
+    ]
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "1"
+    try:
+        with patch.object(ai_service.requests, "post", return_value=_mock_ollama_stream(pieces, fail_after=2)):
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": fc["forecast_id"]},
+            )
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    events = _parse_sse_events(r)
+    chunks = [ev for ev in events if ev.get("type") == "chunk"]
+    done = events[-1]
+    ok = (
+        len(chunks) == 2
+        and done.get("type") == "done"
+        and done.get("source") == "template"
+        and "standard summary" in (done.get("explanation") or "")
+    )
+    _check("TC-AI-12", "Mid-stream Ollama drop after chunks recovers with done source='template'", ok, f"chunks_before_drop={len(chunks)} done_src={done.get('source')}")
+
+
+def tc_ai_13_cache_hit_single_done_event_no_ollama():
+    """TC-AI-13: Cache hit -> single done event with source='cached', zero chunks, no Ollama call."""
+    _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Maize", acreage=7.0, lat=31.16, lon=71.16)
+    stored_text = f"Saved Maize summary for {fc['acreage']} acres at {fc['predicted_yield_kg']} kg."
+    conn = _get_db_conn()
+    conn.execute(
+        "INSERT INTO ai_explanations (forecast_id, explanation_text, source) VALUES (?, ?, 'llm')",
+        (fc["forecast_id"], stored_text),
+    )
+    conn.commit()
+    conn.close()
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "1"
+    try:
+        with patch.object(ai_service.requests, "post") as mock_post:
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": fc["forecast_id"]},
+            )
+            calls = mock_post.call_count
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    events = _parse_sse_events(r)
+    ok = (
+        len(events) == 1
+        and events[0].get("type") == "done"
+        and events[0].get("source") == "cached"
+        and events[0].get("explanation") == stored_text
+        and calls == 0
+    )
+    _check("TC-AI-13", "Cache hit emits single SSE done='cached' event with 0 HTTP calls", ok, f"events={len(events)} src={events[0].get('source')} calls={calls}")
+
+
+def tc_ai_14_flag_off_single_done_event_no_http():
+    """TC-AI-14: AI_ENABLED=0 -> single done SSE event with source='template', zero chunks, no HTTP call."""
+    _, fc = _create_crop_and_forecast(_tahir_token, crop_name="Potato", acreage=4.5, lat=31.17, lon=71.17)
+
+    prev_flag = os.environ.get("AI_ENABLED")
+    os.environ["AI_ENABLED"] = "0"
+    try:
+        with patch.object(ai_service.requests, "post") as mock_post:
+            r = _http.post(
+                f"{API_BASE_URL}/ai/explain-forecast",
+                headers=_auth(_tahir_token),
+                json={"forecast_id": fc["forecast_id"]},
+            )
+            calls = mock_post.call_count
+    finally:
+        if prev_flag is None:
+            os.environ.pop("AI_ENABLED", None)
+        else:
+            os.environ["AI_ENABLED"] = prev_flag
+
+    events = _parse_sse_events(r)
+    ok = (
+        len(events) == 1
+        and events[0].get("type") == "done"
+        and events[0].get("source") == "template"
+        and "standard summary" in (events[0].get("explanation") or "")
+        and calls == 0
+    )
+    _check("TC-AI-14", "AI_ENABLED=0 emits single SSE done='template' event with 0 HTTP calls", ok, f"events={len(events)} src={events[0].get('source')} calls={calls}")
 
 
 # ===========================================================================
@@ -622,6 +940,12 @@ def main() -> None:
         tc_ai_06_forecast_numbers_unchanged,
         tc_ai_07_repeat_predict_gets_fresh_explanation,
         tc_ai_08_prompt_pinning,
+        tc_ai_09_14_day_window_passes_guard,
+        tc_ai_10_sse_stream_assembles_chunks_and_persists,
+        tc_ai_11_stream_invented_number_rejected_template_persisted,
+        tc_ai_12_stream_midway_error_falls_back_to_template,
+        tc_ai_13_cache_hit_single_done_event_no_ollama,
+        tc_ai_14_flag_off_single_done_event_no_http,
     ]
 
     try:
