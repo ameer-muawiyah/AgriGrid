@@ -96,7 +96,7 @@ sequenceDiagram
             Note over DB: deliveries.order_id UNIQUE enforces single-delivery invariant
             LOG->>DB: COMMIT
             LOG-->>BE: Claim confirmation (order stays Escrow_Funded)
-            BE-->>FE: HTTP 201 Created<br/>{"success": true, "data": {"delivery_id": 12, "order_id": 8941, "status": "Assigned"}}
+            BE-->>FE: HTTP 201 Created<br/>{"success": true, "data": {"delivery_id": 12, "order_id": 8941, "order_number": "ORD-2026-8941", "status": "Assigned", "assigned_at": "..."}}
             FE-->>Transporter: ✅ Job moved to My Deliveries (Assigned)
         end
     end
@@ -138,29 +138,35 @@ sequenceDiagram
         Note over Transporter,DB: PHASE C: Proof of Delivery (FR-LOG-005, FR-LOG-007, D-INC3-01)
         Transporter->>FE: Clicks "Confirm Delivery" (optional delivery_note)
         FE->>BE: POST /api/logistics/orders/8941/deliver {"delivery_note": "..."}<br/>[Header: Authorization: Bearer <transporter_jwt>]
-        BE->>LOG: confirm_deliver(order_id=8941, caller_user_id=jwt.user_id, delivery_note=...)
-        LOG->>DB: BEGIN IMMEDIATE
 
-        alt Order missing OR assigned to a different transporter
-            LOG->>DB: ROLLBACK
-            LOG-->>BE: Error: ORDER_NOT_FOUND
-            BE-->>FE: HTTP 404 Not Found<br/>{"success": false, "error": "Order not found."}
-            FE-->>Transporter: ❌ Unified 404 alert
-        else Unclaimed OR order_status != 'In_Transit'
-            LOG->>DB: ROLLBACK
-            LOG-->>BE: Error: INVALID_DELIVER_STATUS
-            BE-->>FE: HTTP 409 Conflict<br/>{"success": false, "error": "Order cannot be delivered in current status."}
-            FE-->>Transporter: ⚠️ Delivery rejected — state unchanged
-        else Assigned transporter AND In_Transit / Picked_Up
-            LOG->>DB: UPDATE orders SET order_status = 'Delivered', delivered_at = ts, updated_at = ts WHERE id = 8941
-            LOG->>DB: UPDATE listings SET status = 'Delivered', updated_at = ts WHERE id = o.listing_id
-            LOG->>DB: UPDATE deliveries SET status = 'Delivered', delivered_at = ts, delivery_note = ? WHERE order_id = 8941
-            Note over LOG,DB: D-INC3-01: auto_release_at = ts + 72h stored dormant (never executed)
-            LOG->>DB: UPDATE escrow_holdings SET delivered_at = ts, auto_release_at = datetime(ts, '+72 hours') WHERE order_id = 8941
-            LOG->>DB: COMMIT
-            LOG-->>BE: Delivery confirmation dict
-            BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"order_id": 8941, "order_status": "Delivered", "delivered_at": ts, "auto_release_at": "..."}}
-            FE-->>Transporter: ✅ Proof of delivery recorded
+        alt Invalid delivery_note (non-string or length > 500 characters)
+            BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Delivery note must be 500 characters or fewer."}
+            FE-->>Transporter: ❌ Delivery note length validation error
+        else Valid delivery_note or omitted
+            BE->>LOG: confirm_deliver(order_id=8941, caller_user_id=jwt.user_id, delivery_note=...)
+            LOG->>DB: BEGIN IMMEDIATE
+
+            alt Order missing OR assigned to a different transporter
+                LOG->>DB: ROLLBACK
+                LOG-->>BE: Error: ORDER_NOT_FOUND
+                BE-->>FE: HTTP 404 Not Found<br/>{"success": false, "error": "Order not found."}
+                FE-->>Transporter: ❌ Unified 404 alert
+            else Unclaimed OR order_status != 'In_Transit'
+                LOG->>DB: ROLLBACK
+                LOG-->>BE: Error: INVALID_DELIVER_STATUS
+                BE-->>FE: HTTP 409 Conflict<br/>{"success": false, "error": "Order cannot be delivered in current status."}
+                FE-->>Transporter: ⚠️ Delivery rejected — state unchanged
+            else Assigned transporter AND In_Transit / Picked_Up
+                LOG->>DB: UPDATE orders SET order_status = 'Delivered', delivered_at = ts, updated_at = ts WHERE id = 8941
+                LOG->>DB: UPDATE listings SET status = 'Delivered', updated_at = ts WHERE id = o.listing_id
+                LOG->>DB: UPDATE deliveries SET status = 'Delivered', delivered_at = ts, delivery_note = ? WHERE order_id = 8941
+                Note over LOG,DB: D-INC3-01: auto_release_at = ts + 72h stored dormant (never executed)
+                LOG->>DB: UPDATE escrow_holdings SET delivered_at = ts, auto_release_at = datetime(ts, '+72 hours') WHERE order_id = 8941
+                LOG->>DB: COMMIT
+                LOG-->>BE: Delivery confirmation dict
+                BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"order_id": 8941, "order_status": "Delivered", "delivered_at": ts, "auto_release_at": "..."}}
+                FE-->>Transporter: ✅ Proof of delivery recorded
+            end
         end
     end
 
@@ -178,7 +184,7 @@ sequenceDiagram
             FE-->>Buyer: ❌ Unified 404 alert
         else Order status != 'Delivered' (e.g. Escrow_Funded or In_Transit)
             ORD->>DB: ROLLBACK
-            BE-->>FE: HTTP 409 Conflict<br/>{"success": false, "error": "Order cannot be confirmed in current status."}
+            BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Order cannot be confirmed in current status."}
             FE-->>Buyer: ⚠️ Must wait until transporter delivers
         else Order status == 'Delivered' and caller is buyer owner
             Note over ORD,DB: Preserves transporter delivered_at — only updates order_status and updated_at
@@ -192,13 +198,40 @@ sequenceDiagram
             FE-->>Buyer: ✅ Order Completed and farmer paid
         end
     end
+
+    %% PHASE E: Order Dispute from Delivered & Cancel Rule
+    rect rgb(255, 244, 244)
+        Note over Buyer,DB: PHASE E: Order Dispute from Delivered & Cancellation Boundary (FR-ORD-011, FR-ORD-012)
+        Note over Buyer,DB: FR-ORD-011 Cancel Rule: POST /api/orders/8941/cancel remains Escrow_Funded-only.<br/>Cancelling from In_Transit or Delivered is NOT permitted (rejected with HTTP 400).
+        Buyer->>FE: Flags dispute on Delivered Order #8941 (e.g. cold-chain breach)
+        FE->>BE: POST /api/orders/8941/dispute<br/>[Header: Authorization: Bearer <buyer_jwt>]
+        BE->>ORD: dispute_order(order_id=8941, caller_role='buyer', caller_tenant_id=jwt.buyer_id)
+        ORD->>DB: BEGIN IMMEDIATE
+
+        alt Order missing OR caller is not party to order
+            ORD->>DB: ROLLBACK
+            BE-->>FE: HTTP 404 Not Found<br/>{"success": false, "error": "Order not found."}
+            FE-->>Buyer: ❌ Unified 404 alert
+        else order_status not in ('Escrow_Funded', 'Delivered') (e.g. In_Transit, Completed, Cancelled, Disputed)
+            ORD->>DB: ROLLBACK
+            BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Only Escrow_Funded or Delivered orders can be disputed."}
+            FE-->>Buyer: ⚠️ Order cannot be disputed in current status
+        else order_status in ('Escrow_Funded', 'Delivered') and caller is verified party
+            ORD->>DB: UPDATE orders SET order_status = 'Disputed', updated_at = CURRENT_TIMESTAMP WHERE id = 8941
+            ORD->>DB: UPDATE escrow_holdings SET escrow_status = 'DISPUTED' WHERE order_id = 8941
+            ORD->>DB: COMMIT
+            ORD-->>BE: Dispute confirmation dict
+            BE-->>FE: HTTP 200 OK<br/>{"success": true, "message": "Dispute registered. Escrow funds have been frozen.",<br/>"data": {"order_id": 8941, "order_status": "Disputed", "escrow_status": "DISPUTED"}}
+            FE-->>Buyer: 🚨 Order marked Disputed and escrow frozen
+        end
+    end
 ```
 
 ---
 
 ## 3. Diagram 13 — Cold-Chain Logging & Breach
 
-> **Plan & FR Trace:** `FR-CCL-001`, `FR-CCL-002`, `FR-CCL-003`, `FR-LOG-006`, `FR-ORD-012`, `NFR-SEC-002`, `Q2`, `Q4`  
+> **Plan & FR Trace:** `FR-CCL-001`, `FR-CCL-002`, `FR-CCL-003`, `FR-LOG-006`, `NFR-SEC-002`, `Q2`, `Q4`  
 > **Key Flows:** Append-only temperature logging (`POST /api/logistics/orders/<id>/temperature`) validated to `-25.0..30.0` °C and `pickup | mid_route | delivery` checkpoints; pure read-time breach calculation (`temperature_c > max_temperature_celsius`); summary and breach warning retrieval (`GET /api/logistics/orders/<id>/temperature`) surfaced to the buyer before settlement (flag-only, non-blocking per Q2).
 
 ```mermaid
@@ -221,15 +254,9 @@ sequenceDiagram
         alt Caller role is not 'transporter' (e.g. Buyer or Farmer)
             BE-->>FE: HTTP 403 Forbidden {"success": false, "error": "Access denied."}
             FE-->>Transporter: ⛔ Action prohibited
-        else temperature_c missing, non-numeric, or outside -25..30 C
-            BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Temperature must be between -25 and 30 degrees Celsius."}
-            FE-->>Transporter: ❌ Temperature range error displayed
-        else checkpoint not in ('pickup', 'mid_route', 'delivery')
-            BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Checkpoint must be pickup, mid_route, or delivery."}
-            FE-->>Transporter: ❌ Invalid checkpoint error displayed
-        else Payload validation passes
+        else Authenticated Transporter
             BE->>CC: log_temperature(order_id=8941, caller_user_id=jwt.user_id, temperature_c=9.5, checkpoint='mid_route')
-            CC->>DB: SELECT o.max_temperature_celsius, d.id AS delivery_id, t.user_id<br/>FROM orders o LEFT JOIN deliveries d ON o.id = d.order_id<br/>LEFT JOIN transporters t ON d.transporter_id = t.id WHERE o.id = 8941
+            CC->>DB: SELECT o.order_status, o.max_temperature_celsius, d.id AS delivery_id, t.user_id<br/>FROM orders o LEFT JOIN deliveries d ON o.id = d.order_id<br/>LEFT JOIN transporters t ON d.transporter_id = t.id WHERE o.id = 8941
 
             alt Order missing OR no delivery row OR caller is not assigned transporter
                 DB-->>CC: Empty OR d.id IS NULL OR t.user_id != jwt.user_id
@@ -237,13 +264,28 @@ sequenceDiagram
                 BE-->>FE: HTTP 404 Not Found<br/>{"success": false, "error": "Order not found."}
                 FE-->>Transporter: ❌ Unified 404 alert
             else Assigned transporter verified
-                DB-->>CC: Row (max_temperature_celsius=6.0, delivery_id=12, t.user_id=jwt.user_id)
-                CC->>DB: INSERT INTO temperature_readings (delivery_id, temperature_c, checkpoint, recorded_by)<br/>VALUES (12, 9.5, 'mid_route', jwt.user_id)
-                DB-->>CC: reading_id = 102, recorded_at = '2026-12-05T12:15:00Z'
-                Note over CC: Derived check (never stored): breach = (9.5 > 6.0) -> true
-                CC-->>BE: {"reading_id": 102, "temperature_c": 9.5, "checkpoint": "mid_route", "recorded_at": "...", "breach": true}
-                BE-->>FE: HTTP 201 Created<br/>{"success": true, "data": {"reading_id": 102, "temperature_c": 9.5, "checkpoint": "mid_route", "breach": true}}
-                FE-->>Transporter: ⚠️ Reading logged with Breach Flag badge
+                DB-->>CC: Row (order_status='In_Transit', max_temperature_celsius=6.0, delivery_id=12, t.user_id=jwt.user_id)
+
+                alt temperature_c missing, non-numeric, or outside -25..30 C
+                    CC-->>BE: Error: INVALID_TEMPERATURE
+                    BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Temperature must be between -25 and 30 degrees Celsius."}
+                    FE-->>Transporter: ❌ Temperature range error displayed
+                else checkpoint not in ('pickup', 'mid_route', 'delivery')
+                    CC-->>BE: Error: INVALID_CHECKPOINT
+                    BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "Checkpoint must be pickup, mid_route, or delivery."}
+                    FE-->>Transporter: ❌ Invalid checkpoint error displayed
+                else checkpoint == 'delivery' AND order_status != 'Delivered'
+                    CC-->>BE: Error: PREMATURE_DELIVERY_CHECKPOINT
+                    BE-->>FE: HTTP 400 Bad Request<br/>{"success": false, "error": "A delivery temperature reading is only accepted once the order is Delivered."}
+                    FE-->>Transporter: ⚠️ Delivery checkpoint rejected until order is Delivered
+                else Valid reading and checkpoint timing
+                    CC->>DB: INSERT INTO temperature_readings (delivery_id, temperature_c, checkpoint, recorded_by)<br/>VALUES (12, 9.5, 'mid_route', jwt.user_id)
+                    DB-->>CC: reading_id = 102, recorded_at = '2026-12-05T12:15:00Z'
+                    Note over CC: Derived check (never stored): breach = (9.5 > 6.0) -> true
+                    CC-->>BE: {"reading_id": 102, "temperature_c": 9.5, "checkpoint": "mid_route", "recorded_at": "...", "breach": true}
+                    BE-->>FE: HTTP 201 Created<br/>{"success": true, "data": {"reading_id": 102, "temperature_c": 9.5, "checkpoint": "mid_route", "recorded_at": "...", "breach": true}}
+                    FE-->>Transporter: ⚠️ Reading logged with Breach Flag badge
+                end
             end
         end
     end
@@ -266,7 +308,7 @@ sequenceDiagram
             DB-->>CC: Readings [(4.5, pickup), (9.5, mid_route), (5.4, delivery)]
             Note over CC: Compute aggregate summary on read:<br/>reading_count=3, min_c=4.5, max_c=9.5, last_c=5.4, breach=(9.5 > 6.0)=true
             CC-->>BE: Summary + readings list
-            BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"order_id": 8941, "max_temperature_celsius": 6.0,<br/>"reading_count": 3, "min_c": 4.5, "max_c": 9.5, "last_c": 5.4, "breach": true, "readings": [...]}}
+            BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"order_id": 8941, "max_temperature_celsius": 6.0,<br/>"reading_count": 3, "min_c": 4.5, "max_c": 9.5, "last_c": 5.4, "last_recorded_at": "2026-12-05T14:32:00Z", "breach": true, "readings": [...]}}
             Note over FE,Buyer: Q2 Flag-Only Policy: Breach badge warns buyer prior to settlement<br/>Buyer retains choice to Confirm Delivery or Flag Dispute (Delivered state)
             FE-->>Buyer: 🚨 Renders Temperature Summary (min 4.5 C, max 9.5 C, BREACH)
         end
@@ -313,12 +355,12 @@ sequenceDiagram
             YLD->>TEL: fetch_soil(30.3753, 69.3451)
             TEL-->>YLD: Soil payload + soil_source ('live_api' / 'cache' / 'offline_fixture')
 
-            Note over YLD: Yield formula & confidence score unchanged (e.g. 18,367.65 kg, 88% / 94% / 100%)<br/>Retains weather_source, soil_source, and the 4 Telemetry Context values
+            Note over YLD: Yield formula & confidence score unchanged (e.g. 18,367.65 kg, 100% when both sources are live_api)<br/>Retains weather_source, soil_source, and the 4 Telemetry Context values
             YLD->>DB: INSERT INTO yield_forecasts (...)
             DB-->>YLD: forecast_id = 55
 
             YLD-->>BE: Forecast dict + additive context fields
-            BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"forecast_id": 55, "predicted_yield_kg": 18367.65, "confidence_score_pct": 88,<br/>"weather_source": "live_api", "soil_source": "live_api", "temperature_c": 28.5,<br/>"relative_humidity_pct": 55.0, "topsoil_moisture_vol_pct": 24.5, "soil_ph": 7.4}}
+            BE-->>FE: HTTP 200 OK<br/>{"success": true, "data": {"forecast_id": 55, "predicted_yield_kg": 18367.65, "confidence_score_pct": 100,<br/>"weather_source": "live_api", "soil_source": "live_api", "temperature_c": 28.5,<br/>"relative_humidity_pct": 55.0, "topsoil_moisture_vol_pct": 24.5, "soil_ph": 7.4}}
 
             Note over FE: FR-TEL-006: openForecastModal() renders Telemetry Context from POST /api/yield/predict response.<br/>Zero second GET /api/telemetry/weather or GET /api/telemetry/soil calls issued.
             FE-->>Farmer: 📊 Forecast Modal & Telemetry Context show exact matching source ('live_api') and values
@@ -394,8 +436,8 @@ sequenceDiagram
 
 | Diagram # | Diagram Title | Scope Summary | Traced Requirement IDs (Plan §2.3 & SRS `AG-SRS-INC3-001`) |
 |:---:|---|---|---|
-| **12** | Delivery Tracking (Claim → Pickup → Deliver → Confirm) | Transporter open jobs, atomic claim with `UNIQUE` lock, pickup (`In_Transit` / `In Transit`), proof of delivery (`Delivered`, `auto_release_at` dormant), buyer settlement preserving `delivered_at`, plus order lifecycle precondition & cancellation/dispute rules | `FR-LOG-001`, `FR-LOG-002`, `FR-LOG-003`, `FR-LOG-004`, `FR-LOG-005`, `FR-LOG-006`, `FR-LOG-007`, `FR-ORD-010`, `FR-ORD-011`, `FR-ORD-012` |
-| **13** | Cold-Chain Logging & Breach | Append-only temperature readings (`-25..30` °C, `pickup`/`mid_route`/`delivery`), assigned-transporter 404 guard, derived breach detection, pre-settlement buyer visibility & summary | `FR-CCL-001`, `FR-CCL-002`, `FR-CCL-003`, `FR-LOG-006`, `FR-ORD-012` |
+| **12** | Delivery Tracking (Claim → Pickup → Deliver → Confirm → Dispute) | Transporter open jobs, atomic claim with `UNIQUE` lock, pickup (`In_Transit` / `In Transit`), proof of delivery (`Delivered`, `auto_release_at` dormant), buyer settlement preserving `delivered_at`, `Delivered → Disputed` flow (Phase E), and `Escrow_Funded`-only cancel boundary note (Phase E) | `FR-LOG-001`, `FR-LOG-002`, `FR-LOG-003`, `FR-LOG-004`, `FR-LOG-005`, `FR-LOG-006`, `FR-LOG-007`, `FR-ORD-010`, `FR-ORD-011` *(Phase E note)*, `FR-ORD-012` *(Phase E)* |
+| **13** | Cold-Chain Logging & Breach | Append-only temperature readings (`-25..30` °C, `pickup`/`mid_route`/`delivery`), assigned-transporter 404 guard before 400 validation checks, delivery-checkpoint timing guard, derived breach detection, pre-settlement buyer visibility & summary | `FR-CCL-001`, `FR-CCL-002`, `FR-CCL-003`, `FR-LOG-006` |
 | **14** | Telemetry Label Fix | `POST /api/yield/predict` returns additive `weather_source`, `soil_source`, and 4 displayed telemetry metrics; forecast modal renders directly with zero second telemetry fetch | `FR-TEL-006` |
 | **1 (Amendment)** | Buyer Onboarding Map Picker | Leaflet 1.9.4 pin-drop map on registration prefills `warehouse_gps_latitude`/`warehouse_gps_longitude` with manual entry fallback preserved | `FR-BYR-007` |
 
@@ -410,6 +452,7 @@ sequenceDiagram
 | Version | Date | Author | Description of Changes |
 |---|---|---|---|
 | **v1.0** | 2026-12-05 | Iqra Fayaz (Software Architect) | Initial formal release of Increment 3 System Sequence Diagrams (`AG-SSD-INC3-002`) covering Diagram 12 (Delivery Tracking), Diagram 13 (Cold-Chain Logging & Breach), Diagram 14 (Telemetry Label Fix), Amendment Note to Increment 2 Diagram 1 (Buyer Map Picker), and FR traceability matrix grounded in `AG-PLAN-INC3-001 v1.0`. All Mermaid text uses `&#59;` for semicolons. |
+| **v1.0 Fix-Up** | 2026-12-05 | Iqra Fayaz (Software Architect) | Applied Phase 0 fix-up rulings: set Diagram 12 `confirm-delivery` status rejection to `400`; added Diagram 12 Phase C `delivery_note` (>500 chars) `400` branch and Phase E `Delivered → Disputed` flow + `FR-ORD-011` cancel rule note; added `order_number` and `assigned_at` to claim `201` response; reordered Diagram 13 Part A guards (existence/assignment `404` before validation `400`s) and added `delivery`-checkpoint timing `400` branch; added `last_recorded_at` to Diagram 13 summary `200`; corrected Diagram 14 `both-live` `confidence_score_pct` from `88` to `100`; aligned traceability matrix for `FR-ORD-011`/`012`. |
 
 ### 8.2 Verification & Validation Sign-Off
 

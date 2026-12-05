@@ -151,7 +151,7 @@ Full requirement texts are in the Increment 3 SRS Addendum (Phase 0 deliverable,
 - **FR-ORD-010** — `POST /api/orders/<id>/confirm-delivery` SHALL require `order_status = 'Delivered'` (was `Escrow_Funded`); it SHALL NOT overwrite `delivered_at`; escrow release SHALL remain `release_escrow(order_id, 'buyer_confirmation')` only.
 - **FR-ORD-011** — Order cancellation SHALL remain permitted only from `Escrow_Funded` (unchanged).
 - **FR-ORD-012** — Order dispute SHALL be permitted from `Escrow_Funded` or `Delivered` (before confirmation); escrow freezes as before.
-- **FR-CCL-001** — The assigned transporter SHALL log temperature readings in °C at `pickup`, `mid_route` (optional), and `delivery` checkpoints; values SHALL validate to −25…30 °C.
+- **FR-CCL-001** — The assigned transporter SHALL log temperature readings in °C at `pickup`, `mid_route` (optional), and `delivery` checkpoints; values SHALL validate to −25…30 °C. A `delivery`-checkpoint reading SHALL only be accepted once the order is `Delivered`.
 - **FR-CCL-002** — Any reading above the order's `max_temperature_celsius` SHALL flag the delivery as breached; the flag SHALL be visible to the buyer on the confirmation view before settlement.
 - **FR-CCL-003** — The order detail SHALL show a temperature summary (reading count, min, max, last reading, breach flag).
 - **FR-TEL-006** — The forecast modal Telemetry Context panel SHALL render the weather/soil payload and sources the forecast used, from the `POST /api/yield/predict` response, without a second fetch.
@@ -385,7 +385,7 @@ All new endpoints use the established envelopes (`{"success": true, "data": ...}
 #### `POST /api/logistics/orders/<id>/deliver`
 - **Method / Auth:** `POST` | Authenticated (`transporter` only — the assigned one)
 - **Description:** Proof of delivery. Atomic: order `In_Transit → Delivered`, listing `In Transit → Delivered`, `deliveries.status = 'Delivered'`, `delivered_at` recorded on both `deliveries` and `orders`; `escrow_holdings.auto_release_at` computed as `delivered_at + 72h` (stored, unused — D-INC3-01). Optional `delivery_note` in the request body (free text, max 500 chars).
-- **Guards:** as pickup; order must be `In_Transit` (else `409 "Order cannot be delivered in current status."`).
+- **Guards:** as pickup; order must be `In_Transit` (else `409 "Order cannot be delivered in current status."`). `delivery`-checkpoint temperature logging is only accepted once the order is `Delivered` (else `400 "A delivery temperature reading is only accepted once the order is Delivered."`).
 - **Response (200 OK):** `{ "success": true, "data": { "order_id", "order_status": "Delivered", "delivered_at", "auto_release_at" } }`. The response carries `auto_release_at` for transparency; nothing acts on it.
 
 #### `GET /api/logistics/assigned`
@@ -429,9 +429,11 @@ No registration change. Buyer onboarding payload, validation (D-INC2-11 all-or-n
 - `"Order is already assigned."` (claim of a claimed order — 409)
 - `"Order cannot be picked up in current status."` (409)
 - `"Order cannot be delivered in current status."` (409)
-- `"Order cannot be confirmed in current status."` (existing string, unchanged — now raised when confirming from `Escrow_Funded` or `In_Transit`)
+- `"Order cannot be confirmed in current status."` (existing string, unchanged — 400 via `InvalidOrderStatus` when confirming from `Escrow_Funded` or `In_Transit`)
+- `"Only Escrow_Funded or Delivered orders can be disputed."` (400 via `InvalidOrderStatus`, replacing `"Only Escrow_Funded orders can be disputed."`)
 - `"Temperature must be between -25 and 30 degrees Celsius."` (400)
 - `"Checkpoint must be pickup, mid_route, or delivery."` (400)
+- `"A delivery temperature reading is only accepted once the order is Delivered."` (400)
 - `"Order not found."` (unified 404 for missing / not-yours / wrong-role order access — unchanged convention)
 
 ---
@@ -575,10 +577,10 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
   - *Owner:* Manahil Zardad (UI/UX)
   - *Deliverable:* §7.1 temperature entry; §7.2 breach badges; buyer confirmation view shows the breach warning before settlement.
   - *Definition of Done:* A breached delivery shows its flag in all three views; an unbreached delivery shows none.
-- **Task 3.3: Cold-Chain Test Suite (`backend/test_coldchain.py`, TC-CCL-01–06)**
+- **Task 3.3: Cold-Chain Test Suite (`backend/test_coldchain.py`, TC-CCL-01–07)**
   - *Owner:* Muhammad Hashir (QA & DevOps)
   - *Deliverable:* §10.2 cases.
-  - *Definition of Done:* New suite passes 6/6; gate total 137/137 via `run_gate.py` only.
+  - *Definition of Done:* New suite passes 7/7; gate total 138/138 via `run_gate.py` only.
 
 ### Phase 4: Label Fix, Map Picker & Final V&V Gate (Days 12–14)
 - **Task 4.1: Telemetry Label Fix (FR-TEL-006; FR-CCH-006 only if committed in Phase 0)**
@@ -592,10 +594,10 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 - **Task 4.3: Telemetry Label Test (TC-TEL-05) + Contract Suite Coverage**
   - *Owner:* Muhammad Hashir (QA & DevOps)
   - *Deliverable:* `test_yield_telemetry.py` gains TC-TEL-05 (yield response carries sources + values); frontend contract suite covers the new markup with zero new cases.
-  - *Definition of Done:* Suite passes 12/12; gate total **138/138** via `run_gate.py` only.
+  - *Definition of Done:* Suite passes 12/12; gate total **139/139** via `run_gate.py` only.
 - **Task 4.4: Master V-Model Integration Sign-Off**
   - *Owner:* Ameer Muawiyah (Scrum Master) & Muhammad Hashir (QA Lead)
-  - *Definition of Done:* Full gate 138/138 (139/139 if FR-CCH-006 was committed); live end-to-end demo (§10.4); sign off `INCREMENT_3_INTEGRATION_REPORT.md`.
+  - *Definition of Done:* Full gate 139/139; live end-to-end demo (§10.4); sign off `INCREMENT_3_INTEGRATION_REPORT.md`.
 
 ---
 
@@ -618,20 +620,21 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
    - TC-LOG-06 — Deliver happy path: order → `Delivered`, listing `In Transit → Delivered`, `delivered_at` set on order and delivery, `auto_release_at = delivered_at + 72h` stored.
    - TC-LOG-07 — Deliver guards: non-assigned transporter 404; deliver from `Escrow_Funded` 409.
    - TC-LOG-08 — Confirm from `Delivered`: escrow RELEASED, farmer wallet credited, `release_tx_ref = TRIGGER:buyer_confirmation;...`, `delivered_at` preserved byte-identical.
-   - TC-LOG-09 — Confirm from `Escrow_Funded` now rejected (409 `"Order cannot be confirmed in current status."`).
-   - TC-LOG-10 — Cancel from `In_Transit` rejected (409); dispute from `Delivered` accepted and freezes escrow.
+   - TC-LOG-09 — Confirm from `Escrow_Funded` now rejected (400 `"Order cannot be confirmed in current status."`).
+   - TC-LOG-10 — Cancel from `In_Transit` rejected (400); dispute from `Delivered` accepted and freezes escrow.
    - TC-LOG-11 — Delivery detail: assigned transporter, party buyer, party farmer see it; anyone else 404; `auto_release_at` present in the deliver response and nothing acts on it (no auto-release: assert no `auto_timeout` trigger string exists anywhere in `backend/`).
-2. **`backend/test_coldchain.py` (NEW — 6 tests, TC-CCL):**
+2. **`backend/test_coldchain.py` (NEW — 7 tests, TC-CCL):**
    - TC-CCL-01 — Log reading at pickup: 201, stored with checkpoint + timestamp.
    - TC-CCL-02 — Out-of-range reading rejected (400); non-number rejected (400); bad checkpoint rejected (400).
    - TC-CCL-03 — Reading by a non-assigned transporter rejected (404); reading for an order with no delivery rejected (404).
    - TC-CCL-04 — Breach: a reading above `max_temperature_celsius` sets `breach: true` on the summary and on the new reading's response.
    - TC-CCL-05 — No breach: all readings at or below max give `breach: false`.
    - TC-CCL-06 — Summary: count, min, max, last reading, and `last_recorded_at` correct across three readings.
+   - TC-CCL-07 — Delivery checkpoint guard: a `delivery`-checkpoint reading logged while the order is not yet `Delivered` is rejected with 400 (`"A delivery temperature reading is only accepted once the order is Delivered."`); a `delivery`-checkpoint reading logged after delivery succeeds (201).
 3. **`backend/test_yield_telemetry.py` (extended — +1 test, TC-TEL-05):**
    - TC-TEL-05 — Yield response carries `weather_source`, `soil_source`, and the four telemetry values the forecast used; values match the fixture values in offline mode; formula outputs unchanged (TC-YLD-01 benchmark still 18,367.65 kg / 88%).
 4. **`backend/test_frontend_contract.py` (no new cases):** existing TC-F3/TC-F4 cross-checks cover the transporter console, the breach badges, and the map picker markup automatically. Any undefined class or ID fails the suite.
-5. **`backend/run_gate.py`:** SUITES gains `("test_logistics.py", 11)` and `("test_coldchain.py", 6)`; `test_yield_telemetry.py` count 11 → 12. Gate total: **120 + 18 = 138** (139 if FR-CCH-006 is committed — then `test_yield_telemetry.py` also gains the amended TC-CCH-01 leg; the exact count is fixed in Phase 0).
+5. **`backend/run_gate.py`:** SUITES gains `("test_logistics.py", 11)` and `("test_coldchain.py", 7)`; `test_yield_telemetry.py` count 11 → 12. Gate total: **120 + 19 = 139** (FR-CCH-006 rejected in Phase 0).
 
 ### 10.3 Required Updates to Existing Tests (not new cases)
 - **`backend/test_auth.py`, TC-17:** the transporter leg changes — `GET /dashboard/transporter` with a transporter token must now return 200 with a real summary, not `"under construction"`. Buyer, agronomist, and compliance legs are unchanged.
@@ -683,7 +686,7 @@ Increment 3 intentionally leaves hooks for future increments without building th
 ### 13.2 Status: DECIDED — Owner adopted all recommendations on 2026-12-05
 The owner answered "do the recommended" on 2026-12-05: every recommendation below is adopted as the decision. Builders must not re-litigate these; the "If the owner decides otherwise" column is retained only as the record of what was considered and set aside.
 
-**Decisions recorded:** Q1 claim model; Q2 flag only; Q3 minimal profile; Q4 pickup + delivery required, mid-route optional; Q5 name only; Q6 QR out; Q7 fix (a) alone — FR-CCH-006 is formally **REJECTED** for this increment (fix (b) not adopted); Q8 registration only. Requirements total stays **169**; gate target stays **138**.
+**Decisions recorded:** Q1 claim model; Q2 flag only; Q3 minimal profile; Q4 pickup + delivery required, mid-route optional; Q5 name only; Q6 QR out; Q7 fix (a) alone — FR-CCH-006 is formally **REJECTED** for this increment (fix (b) not adopted); Q8 registration only. Requirements total stays **169**; gate target stays **139**.
 
 | # | Question | Plan's Recommendation | If the owner decides otherwise |
 |---|---|---|---|

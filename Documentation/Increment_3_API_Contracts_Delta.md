@@ -103,11 +103,15 @@ The following exact error strings are pinned by `AG-PLAN-INC3-001 §6.5` and `AG
 | `409 Conflict` | Claiming an order that already has a `deliveries` row | `"Order is already assigned."` |
 | `409 Conflict` | Pickup on an unclaimed order or non-`Escrow_Funded` / non-`Assigned` state | `"Order cannot be picked up in current status."` |
 | `409 Conflict` | Delivery on a non-`In_Transit` / non-`Picked_Up` order | `"Order cannot be delivered in current status."` |
-| `400` / `409` *(see §8)* | Buyer `confirm-delivery` when order status is not `'Delivered'` | `"Order cannot be confirmed in current status."` |
+| `400 Bad Request` | Buyer `confirm-delivery` when order status is not `'Delivered'` (`InvalidOrderStatus`) | `"Order cannot be confirmed in current status."` |
+| `400 Bad Request` | `cancel` when order status is not `'Escrow_Funded'` (`InvalidOrderStatus`) | `"Only Escrow_Funded orders can be cancelled."` |
+| `400 Bad Request` | `dispute` when order status is neither `'Escrow_Funded'` nor `'Delivered'` (`InvalidOrderStatus`) | `"Only Escrow_Funded or Delivered orders can be disputed."` |
 | `400 Bad Request` | `temperature_c` missing, non-numeric, or outside `[-25.0, 30.0]` | `"Temperature must be between -25 and 30 degrees Celsius."` |
 | `400 Bad Request` | `checkpoint` not in `('pickup', 'mid_route', 'delivery')` | `"Checkpoint must be pickup, mid_route, or delivery."` |
+| `400 Bad Request` | Logging a `'delivery'`-checkpoint temperature reading before `order_status == 'Delivered'` | `"A delivery temperature reading is only accepted once the order is Delivered."` |
 | `404 Not Found` | Unified anti-enumeration for missing / non-assigned / non-party order access | `"Order not found."` |
-| `403 Forbidden` | Authenticated caller lacks permitted role | `"Access denied."` |
+| `403 Forbidden` | Inline controller role checks (`/api/orders/*`, `/api/marketplace/*`, `/api/telemetry/*`, `/api/yield/*`, `/api/farmer/wallet`, `/api/ai/*`, and `/api/logistics/*` controller guards) | `"Access denied."` |
+| `403 Forbidden` | `@role_required(...)` decorator (`backend/auth.py:282`) used on `/dashboard/*` (`transporter`, `farmer`, `buyer`, `agronomist`, `compliance`) and `/api/crops/*` (`backend/crops.py`), plus any `@role_required`-guarded route | `"Access denied. You do not have permission to access this resource."` |
 | `401 Unauthorized` | Missing Bearer token | `"Authentication required. Please log in."` |
 
 ---
@@ -532,6 +536,7 @@ Appends an immutable cold-chain temperature reading (`temperature_readings`) for
 | Transporter | Assigned to delivery; valid `temperature_c` (`-25.0` to `30.0`) and `checkpoint` | `201 Created` | Reading persisted append-only; returns `reading_id`, `recorded_at`, and `breach` boolean. |
 | Transporter | `temperature_c` missing, non-numeric, boolean, `< -25.0`, or `> 30.0` | `400 Bad Request` | `"Temperature must be between -25 and 30 degrees Celsius."` |
 | Transporter | `checkpoint` invalid or missing (`not in ('pickup', 'mid_route', 'delivery')`) | `400 Bad Request` | `"Checkpoint must be pickup, mid_route, or delivery."` |
+| Transporter | `checkpoint == 'delivery'` while `order_status != 'Delivered'` | `400 Bad Request` | `"A delivery temperature reading is only accepted once the order is Delivered."` |
 | Transporter | Missing order, no delivery row, or non-assigned transporter | `404 Not Found` | Unified anti-enumeration (`"Order not found."`). |
 | Farmer / Buyer / Other | Any | `403 Forbidden` | Access denied. |
 | Unauthenticated | Any | `401 Unauthorized` | Authentication required. |
@@ -544,7 +549,7 @@ Appends an immutable cold-chain temperature reading (`temperature_readings`) for
 | Field Name | Type | Required | Validation Rules |
 |---|---|:---:|---|
 | `temperature_c` | number | Yes | Numeric (float/int, not boolean), inclusive range `-25.0` to `30.0`. |
-| `checkpoint` | string | Yes | Enum: `['pickup', 'mid_route', 'delivery']`. A `'delivery'` checkpoint reading is accepted once the order is `'Delivered'`; readings are append-only and cannot be edited or deleted. |
+| `checkpoint` | string | Yes | Enum: `['pickup', 'mid_route', 'delivery']`. A `'delivery'` checkpoint reading is only accepted once the order is `'Delivered'` (else `400 Bad Request`: `"A delivery temperature reading is only accepted once the order is Delivered."`); readings are append-only and cannot be edited or deleted. |
 
 #### Example Request
 ```json
@@ -578,6 +583,10 @@ Appends an immutable cold-chain temperature reading (`temperature_readings`) for
 * **`400 Bad Request` — Invalid Checkpoint (`§2.5`)**:
   ```json
   { "success": false, "error": "Checkpoint must be pickup, mid_route, or delivery." }
+  ```
+* **`400 Bad Request` — Premature Delivery Checkpoint (`FR-CCL-001`, `TC-CCL-07`, `§2.5`)**:
+  ```json
+  { "success": false, "error": "A delivery temperature reading is only accepted once the order is Delivered." }
   ```
 * **`401 Unauthorized` — Missing / Invalid Token**:
   ```json
@@ -681,7 +690,7 @@ Returns aggregated cold-chain temperature metrics (`reading_count`, `min_c`, `ma
 | Caller Role | Caller Identity | Order Status | Expected Status | Outcome Description |
 |---|---|---|---|:---:|
 | B2B Buyer (`buyer`) | Owner (`buyer_id == o.buyer_id`) | `'Delivered'` | `200 OK` | Order $\rightarrow$ `'Completed'`, escrow `'RELEASED'`, farmer wallet credited, `delivered_at` preserved. |
-| B2B Buyer (`buyer`) | Owner | `'Escrow_Funded'`, `'In_Transit'`, or other non-`'Delivered'` | `409 Conflict` *(see §8)* | Rejected (`"Order cannot be confirmed in current status."`). |
+| B2B Buyer (`buyer`) | Owner | `'Escrow_Funded'`, `'In_Transit'`, or other non-`'Delivered'` | `400 Bad Request` | Rejected (`"Order cannot be confirmed in current status."` via `InvalidOrderStatus`). |
 | B2B Buyer (`buyer`) | Non-Owner (`buyer_id != o.buyer_id`) / Missing | Any | `404 Not Found` | Unified anti-enumeration (`"Order not found."`). |
 | Farmer / Transporter / Other | Any | Any | `403 Forbidden` | Access denied. |
 | Unauthenticated | Any | Any | `401 Unauthorized` | Authentication required. |
@@ -719,12 +728,17 @@ Returns aggregated cold-chain temperature metrics (`reading_count`, `min_c`, `ma
 | Caller Role | Caller Identity | Order Status | Expected Status | Outcome Description |
 |---|---|---|---|:---:|
 | Buyer / Farmer | Party to Order | `'Escrow_Funded'` or `'Delivered'` | `200 OK` | Order $\rightarrow$ `'Disputed'`, escrow $\rightarrow$ `'DISPUTED'` (frozen). |
-| Buyer / Farmer | Party to Order | `'In_Transit'`, `'Completed'`, `'Cancelled'`, `'Disputed'` | `400 Bad Request` | Invalid status for dispute. |
+| Buyer / Farmer | Party to Order | `'In_Transit'`, `'Completed'`, `'Cancelled'`, `'Disputed'` | `400 Bad Request` | Rejected (`"Only Escrow_Funded or Delivered orders can be disputed."` via `InvalidOrderStatus`). |
 | Buyer / Farmer | Non-Party / Missing | Any | `404 Not Found` | Unified anti-enumeration (`"Order not found."`). |
 | Transporter / Other | Any | Any | `403 Forbidden` | Access denied. |
 | Unauthenticated | Any | Any | `401 Unauthorized` | Authentication required. |
 
 *(Request body `{}` and `200 OK` response schema remain identical to `AG-API-INC2-003 §6.4`.)*
+
+#### Error Catalogue (Invalid Status Rejection)
+```json
+{ "success": false, "error": "Only Escrow_Funded or Delivered orders can be disputed." }
+```
 
 ---
 
@@ -866,8 +880,8 @@ Authoritative HTTP status matrix aligned with `AG-PLAN-INC3-001 §8` (new and ch
 | `POST /api/logistics/orders/<id>/temperature` | `403` | `403` | `201` *(assigned)* / `400` / `404` | `403` | `403` | `401` |
 | `GET /api/logistics/orders/<id>` (+ `/temperature`) | `200` *(party)* / `404` | `200` *(party)* / `404` | `200` *(assigned)* / `404` | `403` | `403` | `401` |
 | `GET /api/logistics/assigned` | `403` | `403` | `200` | `403` | `403` | `401` |
-| `POST /api/orders/<id>/confirm-delivery` | `403` | `200` *(Delivered only)* / `404` / `409` *(or 400)* | `403` | `403` | `403` | `401` |
-| `POST /api/orders/<id>/dispute` | `200` *(Escrow_Funded / Delivered)* | `200` *(Escrow_Funded / Delivered)* | `403` | `403` | `403` | `401` |
+| `POST /api/orders/<id>/confirm-delivery` | `403` | `200` *(Delivered only)* / `400` / `404` | `403` | `403` | `403` | `401` |
+| `POST /api/orders/<id>/dispute` | `200` *(Escrow_Funded / Delivered)* / `400` / `404` | `200` *(Escrow_Funded / Delivered)* / `400` / `404` | `403` | `403` | `403` | `401` |
 | `GET /dashboard/transporter` | `403` | `403` | `200` *(real summary)* | `403` | `403` | `401` |
 | `GET /api/telemetry/*` | `200` | `200` | `403` | `403` | `403` | `401` |
 | `POST /api/yield/predict` | `200` / `404` | `403` | `403` | `403` | `403` | `401` |
@@ -884,13 +898,14 @@ Authoritative HTTP status matrix aligned with `AG-PLAN-INC3-001 §8` (new and ch
 | `/api/logistics/orders/<id>/deliver` | `POST` | `FR-LOG-005`, `FR-LOG-007`, `D-INC3-01` | `backend/test_logistics.py::TC-LOG-06, TC-LOG-07` |
 | `/api/logistics/assigned` | `GET` | `FR-LOG-006`, `FR-CCL-003` | `backend/test_logistics.py::TC-LOG-11` |
 | `/api/logistics/orders/<id>` | `GET` | `FR-LOG-006`, `FR-CCL-003`, `NFR-SEC-002` | `backend/test_logistics.py::TC-LOG-11` |
-| `/api/logistics/orders/<id>/temperature` | `POST` | `FR-CCL-001`, `FR-CCL-002`, `NFR-SEC-002` | `backend/test_coldchain.py::TC-CCL-01..05` |
+| `/api/logistics/orders/<id>/temperature` | `POST` | `FR-CCL-001`, `FR-CCL-002`, `NFR-SEC-002` | `backend/test_coldchain.py::TC-CCL-01..05, TC-CCL-07` |
 | `/api/logistics/orders/<id>/temperature` | `GET` | `FR-CCL-002`, `FR-CCL-003`, `NFR-SEC-002` | `backend/test_coldchain.py::TC-CCL-04..06` |
 | `/api/orders/<id>/confirm-delivery` | `POST` | `FR-ORD-010`, `D-INC3-01` | `backend/test_logistics.py::TC-LOG-08, TC-LOG-09` |
 | `/api/orders/<id>/cancel` | `POST` | `FR-ORD-011` | `backend/test_logistics.py::TC-LOG-10` |
 | `/api/orders/<id>/dispute` | `POST` | `FR-ORD-012` | `backend/test_logistics.py::TC-LOG-10` |
 | `/api/orders/buyer` & `/api/orders/farmer` | `GET` | `FR-LOG-006`, `FR-CCL-002`, `FR-CCL-003` | `backend/test_escrow_orders.py`, `backend/test_logistics.py` |
 | `/api/yield/predict` | `POST` | `FR-TEL-006` | `backend/test_yield_telemetry.py::TC-TEL-05` |
+| `/api/auth/register` *(Buyer Map Picker)* | `POST` | `FR-BYR-007` | `backend/test_frontend_contract.py::TC-F3, TC-F4` *(E2E §10.4)* |
 | `/dashboard/transporter` | `GET` | `FR-LOG-001` | `backend/test_auth.py::TC-17` |
 
 ---
@@ -899,8 +914,8 @@ Authoritative HTTP status matrix aligned with `AG-PLAN-INC3-001 §8` (new and ch
 
 | # | Topic | Status | Architectural Finding & Phase 2 Alignment Note |
 |---|---|---|---|
-| **1** | **HTTP Status Code for `InvalidOrderStatus` (`400` vs `409`) on Legacy Order Routes** | **Flagged for Scrum Master Decision** | `backend/services/order_service.py:78-80` defines `InvalidOrderStatus(message, 400)`, and existing Increment 2 tests (`test_escrow_orders.py` `TC-SET-02`, `TC-CAN-03`, `TC-DSP-02`) assert `400` when confirming/cancelling/disputing in an invalid status. `0_Increment_3_Master_Plan.md §10.2` (`TC-LOG-09`, `TC-LOG-10`) specifies `409` for rejecting `confirm-delivery` from `'Escrow_Funded'` and `cancel` from `'In_Transit'`. Pending Scrum Master ruling before Phase 2 Task 2.2: either keep `400` across `InvalidOrderStatus` (preserving `TC-SET-02`/`TC-CAN-03`/`TC-DSP-02` untouched and aligning `TC-LOG-09`/`10`) or raise `409` on `confirm-delivery`/`cancel` and update the legacy `test_escrow_orders.py` assertions in lockstep. |
-| **2** | **Dispute Invalid-Status Error String (`FR-ORD-012`)** | **Flagged for Phase 2 Confirmation** | `order_service.py:395` currently raises `"Only Escrow_Funded orders can be disputed."` (asserted in `TC-DSP-02`). With `FR-ORD-012` permitting `'Delivered'` as well as `'Escrow_Funded'`, `dispute_order` should raise `"Only Escrow_Funded or Delivered orders can be disputed."` (or keep the legacy string if `TC-DSP-02` is untouched); aligned in Phase 2 Task 2.2. |
+| **1** | **HTTP Status Code for `InvalidOrderStatus` (`400`) on Legacy Order Routes** | **RESOLVED (Owner Ruling, 2026-12-05)** | `backend/services/order_service.py:78-80` defines `InvalidOrderStatus(message, 400)`, verified by `TC-SET-02`, `TC-CAN-03`, and `TC-DSP-02` in `backend/test_escrow_orders.py`. Owner ruled to **keep 400** for `confirm-delivery`, `cancel`, and `dispute` and amend Plan §10.2 (`TC-LOG-09`, `TC-LOG-10`) accordingly. Claim, pickup, and deliver (`POST /api/logistics/orders/<id>/{claim,pickup,deliver}`) retain `409 Conflict`. |
+| **2** | **Dispute Invalid-Status Error String (`FR-ORD-012`)** | **RESOLVED (Pinned, 2026-12-05)** | Pinned in Plan §6.5 and §2.5 / §5.2 of this document as `"Only Escrow_Funded or Delivered orders can be disputed."` (`400 Bad Request`). Code update deferred to Phase 2 Task 2.2 (`order_service.py:395` and `TC-DSP-02`). |
 
 ---
 
@@ -911,6 +926,7 @@ Authoritative HTTP status matrix aligned with `AG-PLAN-INC3-001 §8` (new and ch
 | Version | Date | Author | Description of Changes |
 |---|---|---|---|
 | **v1.0** | 2026-12-05 | Iqra Fayaz (Architect) & Manahil Sohail (RE) | Initial formal release of Increment 3 API Contracts Delta (`AG-API-INC3-003`) specifying all 8 new `/api/logistics/*` endpoints, updated `confirm-delivery` and `dispute` preconditions, additive order and yield serializer extensions, `/dashboard/transporter` summary payload, verbatim §6.5 error strings, and §8 permission matrix grounded in `AG-PLAN-INC3-001 v1.0` and `AG-SRS-INC3-001 v1.0`. |
+| **v1.0 Fix-Up** | 2026-12-05 | Iqra Fayaz (Architect) & Manahil Sohail (RE) | Phase 0 fix-up per owner ruling: pinned `400` unambiguously on `confirm-delivery`/`cancel`/`dispute` (`InvalidOrderStatus`); pinned `"Only Escrow_Funded or Delivered orders can be disputed."` in §2.5 and §5.2; completed §2.5 with both `403` variants (`"Access denied."` vs `@role_required` long string); added `FR-BYR-007` traceability row in §7; pinned `400` `"A delivery temperature reading is only accepted once the order is Delivered."` in §2.5 and §4.1 (`TC-CCL-07`). |
 
 ### 9.2 Verification & Validation Sign-Off Block
 
