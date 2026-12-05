@@ -1076,6 +1076,11 @@ input:-webkit-autofill:focus {
   display: none;
 }
 
+.forecast-ai-block.ai-streaming #forecastAiExplanation {
+  opacity: 0.65;
+  transition: opacity 0.2s ease;
+}
+
 .advisory-header {
   display: flex;
   align-items: center;

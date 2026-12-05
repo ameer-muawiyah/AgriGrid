@@ -110,6 +110,7 @@ const forecastEnvIndex = document.getElementById('forecastEnvIndex');
 const forecastIrrigationAdvice = document.getElementById('forecastIrrigationAdvice');
 const forecastAiExplanation = document.getElementById('forecastAiExplanation');
 const forecastAiSource = document.getElementById('forecastAiSource');
+const forecastAiBlock = document.querySelector('.forecast-ai-block');
 const forecastGpsCoords = document.getElementById('forecastGpsCoords');
 const forecastTelemetryContainer = document.getElementById('forecastTelemetryContainer');
 
@@ -907,6 +908,9 @@ function closeForecastModal() {
     activeForecastExplainAbortController.abort();
     activeForecastExplainAbortController = null;
   }
+  if (forecastAiBlock) {
+    forecastAiBlock.classList.remove('ai-streaming');
+  }
   if (forecastModal) {
     forecastModal.classList.add('hidden');
   }
@@ -1029,6 +1033,9 @@ async function openForecastModal(forecast, listingId) {
 
   // AI Forecast Explanation (async; modal opens immediately without waiting)
   const explainRequestId = ++activeForecastExplainRequestId;
+  if (forecastAiBlock) {
+    forecastAiBlock.classList.remove('ai-streaming');
+  }
   if (forecastAiExplanation) {
     forecastAiExplanation.textContent = 'Loading explanation…';
   }
@@ -1062,15 +1069,26 @@ function formatAiSourceLabel(source) {
   return '';
 }
 
+function setForecastExplainUnavailable() {
+  if (forecastAiBlock) {
+    forecastAiBlock.classList.remove('ai-streaming');
+  }
+  if (forecastAiExplanation) {
+    forecastAiExplanation.textContent = 'Explanation unavailable right now.';
+  }
+  if (forecastAiSource) {
+    forecastAiSource.textContent = '';
+  }
+}
+
 /**
- * Asynchronously fetch AI/template explanation for a persisted forecast
+ * Asynchronously stream AI/template explanation via SSE for a persisted forecast
  */
 async function loadForecastExplanation(forecastId, requestId) {
   if (!forecastAiExplanation) return;
 
   if (!forecastId) {
-    forecastAiExplanation.textContent = 'Explanation unavailable right now.';
-    if (forecastAiSource) forecastAiSource.textContent = '';
+    setForecastExplainUnavailable();
     return;
   }
 
@@ -1079,6 +1097,51 @@ async function loadForecastExplanation(forecastId, requestId) {
   }
   const controller = new AbortController();
   activeForecastExplainAbortController = controller;
+
+  let reader = null;
+  let receivedFirstChunk = false;
+  let receivedDone = false;
+
+  const processSseFrame = (frame) => {
+    const dataLines = [];
+    for (const rawLine of frame.split('\n')) {
+      if (rawLine.startsWith('data:')) {
+        dataLines.push(rawLine.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length === 0) return;
+
+    let ev;
+    try {
+      ev = JSON.parse(dataLines.join('\n'));
+    } catch (e) {
+      return;
+    }
+    if (!ev || typeof ev !== 'object') return;
+
+    if (ev.type === 'chunk') {
+      if (!receivedFirstChunk) {
+        forecastAiExplanation.textContent = '';
+        receivedFirstChunk = true;
+      }
+      forecastAiExplanation.textContent += typeof ev.text === 'string' ? ev.text : '';
+      if (forecastAiBlock) {
+        forecastAiBlock.classList.add('ai-streaming');
+      }
+      if (forecastAiSource) {
+        forecastAiSource.textContent = 'Writing…';
+      }
+    } else if (ev.type === 'done') {
+      receivedDone = true;
+      forecastAiExplanation.textContent = typeof ev.explanation === 'string' ? ev.explanation : '';
+      if (forecastAiSource) {
+        forecastAiSource.textContent = formatAiSourceLabel(ev.source);
+      }
+      if (forecastAiBlock) {
+        forecastAiBlock.classList.remove('ai-streaming');
+      }
+    }
+  };
 
   try {
     const resp = await fetch(`${API_BASE_URL}/ai/explain-forecast`, {
@@ -1091,24 +1154,58 @@ async function loadForecastExplanation(forecastId, requestId) {
       signal: controller.signal
     });
 
-    const data = await resp.json().catch(() => null);
     if (requestId !== activeForecastExplainRequestId) return;
 
-    if (resp.ok && data && data.success && data.data && data.data.explanation) {
-      forecastAiExplanation.textContent = String(data.data.explanation);
-      if (forecastAiSource) {
-        forecastAiSource.textContent = formatAiSourceLabel(data.data.source);
+    if (!resp.ok || !resp.body) {
+      setForecastExplainUnavailable();
+      return;
+    }
+
+    reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (requestId !== activeForecastExplainRequestId) {
+        reader.cancel().catch(() => {});
+        return;
       }
-    } else {
-      forecastAiExplanation.textContent = 'Explanation unavailable right now.';
-      if (forecastAiSource) forecastAiSource.textContent = '';
+
+      if (done) {
+        buffer += decoder.decode();
+        buffer = buffer.replace(/\r\n/g, '\n');
+        const frames = buffer.split(/\n\n+/);
+        for (const frame of frames) {
+          if (frame.trim()) processSseFrame(frame);
+        }
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, '\n');
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const frame of parts) {
+        if (frame.trim()) processSseFrame(frame);
+      }
+    }
+
+    if (requestId !== activeForecastExplainRequestId) return;
+
+    if (!receivedDone) {
+      setForecastExplainUnavailable();
     }
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     if (requestId !== activeForecastExplainRequestId) return;
-    forecastAiExplanation.textContent = 'Explanation unavailable right now.';
-    if (forecastAiSource) forecastAiSource.textContent = '';
+    setForecastExplainUnavailable();
   } finally {
+    if (reader) {
+      try {
+        reader.releaseLock();
+      } catch (e) {}
+    }
     if (activeForecastExplainAbortController === controller) {
       activeForecastExplainAbortController = null;
     }
