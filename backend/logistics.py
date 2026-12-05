@@ -2,16 +2,14 @@
 Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    logistics.py
 Module:  Logistics Dispatch & Cold-Chain Blueprint
-Version: 2.0  (Increment 3 — Phase 2 Delivery Tracking)
-Source:  AG-PLAN-INC3-001 v1.0 APPROVED (§6, §9 Task 2.1)
+Version: 3.0  (Increment 3 — Phase 3 Logistics & Cold-Chain Monitoring)
+Source:  AG-PLAN-INC3-001 v1.0 APPROVED (§6, §9 Tasks 2.1 & 3.1)
          Increment 3 API Contracts Delta (§2.5, §3–§4)
 
 Purpose
 -------
-HTTP controller for /api/logistics/* delivery dispatch endpoints.
-In Phase 2, delivery endpoints (/jobs, /assigned, /claim, /pickup, /deliver,
-/orders/<id>) are wired to logistics_service.py; cold-chain temperature
-endpoints remain Phase 1 shells pending Phase 3 (Task 3.1).
+HTTP controller for /api/logistics/* delivery dispatch and cold-chain
+monitoring endpoints.
 """
 
 from __future__ import annotations
@@ -19,6 +17,8 @@ from __future__ import annotations
 from flask import Blueprint, current_app, g, jsonify, request
 
 from auth import token_required
+import services.coldchain_service as coldchain_service
+from services.coldchain_service import ColdChainError
 import services.logistics_service as logistics_service
 from services.logistics_service import (
     InvalidFilterParametersError,
@@ -228,16 +228,45 @@ def get_order_delivery_detail(order_id: int):
 @logistics_bp.route("/orders/<int:order_id>/temperature", methods=["POST"])
 @token_required
 def log_order_temperature(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 3)."""
+    """Append a cold-chain temperature reading for an assigned delivery."""
     if g.role != "transporter":
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    payload = request.get_json(silent=True)
+    temperature_c = payload.get("temperature_c") if isinstance(payload, dict) else None
+    checkpoint = payload.get("checkpoint") if isinstance(payload, dict) else None
+
+    try:
+        result = coldchain_service.log_temperature_reading(
+            current_app.get_db(),
+            order_id=order_id,
+            user_id=g.user_id,
+            temperature_c=temperature_c,
+            checkpoint=checkpoint,
+        )
+    except ColdChainError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 201
 
 
 @logistics_bp.route("/orders/<int:order_id>/temperature", methods=["GET"])
 @token_required
 def get_order_temperature(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 3)."""
+    """Return cold-chain temperature summary and chronological readings."""
     if g.role not in {"transporter", "buyer", "farmer"}:
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    try:
+        result = coldchain_service.get_temperature_summary(
+            current_app.get_db(),
+            order_id=order_id,
+            role=g.role,
+            user_id=g.user_id,
+            buyer_id=g.buyer_id,
+            farmer_id=g.farmer_id,
+        )
+    except ColdChainError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 200

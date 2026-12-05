@@ -413,6 +413,34 @@ def dispute_order(
         raise
 
 
+_ORDER_DELIVERY_SELECT_COLS = """
+               d.status AS delivery_status,
+               tu.username AS transporter_name,
+               d.picked_up_at,
+               d.delivered_at,
+               EXISTS (
+                   SELECT 1
+                     FROM temperature_readings tr
+                    WHERE tr.delivery_id = d.id
+                      AND tr.temperature_c > o.max_temperature_celsius
+               ) AS temperature_breach"""
+
+_ORDER_DELIVERY_LEFT_JOINS = """
+          LEFT JOIN deliveries d ON d.order_id = o.id
+          LEFT JOIN transporters t ON d.transporter_id = t.id
+          LEFT JOIN users tu ON t.user_id = tu.id"""
+
+
+def _serialize_order_rows(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Convert order history SQLite rows into dicts with boolean temperature_breach."""
+    serialized: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["temperature_breach"] = bool(item.get("temperature_breach"))
+        serialized.append(item)
+    return serialized
+
+
 def get_buyer_orders(
     conn: sqlite3.Connection,
     buyer_id: int,
@@ -455,20 +483,18 @@ def get_buyer_orders(
                o.max_temperature_celsius,
                o.order_status,
                e.escrow_status,
-               o.created_at
+               o.created_at,{_ORDER_DELIVERY_SELECT_COLS}
           FROM orders o
           JOIN listings l ON o.listing_id = l.id
           JOIN farmers f ON o.farmer_id = f.id
-          JOIN escrow_holdings e ON o.id = e.order_id
+          JOIN escrow_holdings e ON o.id = e.order_id{_ORDER_DELIVERY_LEFT_JOINS}
          WHERE {where_str}
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT ? OFFSET ?
     """
     cursor.execute(data_sql, params + [limit, offset])
     rows = cursor.fetchall()
-    data = [dict(r) for r in rows]
-
-    return data, total
+    return _serialize_order_rows(rows), total
 
 
 def get_farmer_orders(
@@ -513,17 +539,15 @@ def get_farmer_orders(
                o.max_temperature_celsius,
                o.order_status,
                e.escrow_status,
-               o.created_at
+               o.created_at,{_ORDER_DELIVERY_SELECT_COLS}
           FROM orders o
           JOIN listings l ON o.listing_id = l.id
           JOIN buyers b ON o.buyer_id = b.id
-          JOIN escrow_holdings e ON o.id = e.order_id
+          JOIN escrow_holdings e ON o.id = e.order_id{_ORDER_DELIVERY_LEFT_JOINS}
          WHERE {where_str}
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT ? OFFSET ?
     """
     cursor.execute(data_sql, params + [limit, offset])
     rows = cursor.fetchall()
-    data = [dict(r) for r in rows]
-
-    return data, total
+    return _serialize_order_rows(rows), total
