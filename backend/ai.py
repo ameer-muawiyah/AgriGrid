@@ -16,6 +16,7 @@ services.ai_service.explain_forecast() using cached/fixture telemetry.
 """
 
 import json
+import sqlite3
 from flask import Blueprint, Response, current_app, g, jsonify, request, stream_with_context
 
 from auth import token_required
@@ -128,6 +129,8 @@ def explain_yield_forecast():
         "generated_at": row["generated_at"],
     }
 
+    db_path = current_app.config["DB_PATH"]
+
     @stream_with_context
     def _generate_sse():
         stream_gen = stream_explanation(forecast_dict, weather_data, soil_data)
@@ -135,14 +138,25 @@ def explain_yield_forecast():
             for ev in stream_gen:
                 if ev["type"] == "done":
                     # Persist final verified explanation (llm or template) BEFORE sending 'done'
-                    db.execute(
-                        """
-                        INSERT OR IGNORE INTO ai_explanations (forecast_id, explanation_text, source)
-                        VALUES (?, ?, ?)
-                        """,
-                        (forecast_id, ev["explanation"], ev["source"]),
+                    # using a fresh connection (request-scoped g.db may be closed by teardown).
+                    persist_conn = sqlite3.connect(
+                        db_path,
+                        detect_types=sqlite3.PARSE_DECLTYPES,
                     )
-                    db.commit()
+                    try:
+                        persist_conn.row_factory = sqlite3.Row
+                        persist_conn.execute("PRAGMA foreign_keys = ON;")
+                        persist_conn.execute("PRAGMA journal_mode = WAL;")
+                        persist_conn.execute(
+                            """
+                            INSERT OR IGNORE INTO ai_explanations (forecast_id, explanation_text, source)
+                            VALUES (?, ?, ?)
+                            """,
+                            (forecast_id, ev["explanation"], ev["source"]),
+                        )
+                        persist_conn.commit()
+                    finally:
+                        persist_conn.close()
                 yield _format_sse(ev)
         finally:
             stream_gen.close()
