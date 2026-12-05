@@ -227,7 +227,7 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
     try:
         cursor.execute("""
             SELECT o.id, o.order_number, o.buyer_id, o.farmer_id, o.order_status,
-                   e.held_amount_pkr, e.escrow_status
+                   o.delivered_at, e.held_amount_pkr, e.escrow_status
               FROM orders o
               JOIN escrow_holdings e ON o.id = e.order_id
              WHERE o.id = ?
@@ -237,29 +237,18 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
         if not order or order["buyer_id"] != caller_buyer_id:
             raise OrderNotFound()
 
-        if order["order_status"] != "Escrow_Funded":
+        if order["order_status"] != "Delivered":
             raise InvalidOrderStatus("Order cannot be confirmed in current status.")
 
-        now_dt = datetime.now(timezone.utc)
-        delivered_at = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-        auto_release_at = (now_dt + timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now_str = _utcnow_iso()
 
-        # Update order status to Completed, refresh updated_at (PD-10)
+        # Update order status to Completed while preserving transporter delivered_at
         cursor.execute("""
             UPDATE orders
                SET order_status = 'Completed',
-                   delivered_at = ?,
                    updated_at = ?
              WHERE id = ?
-        """, (delivered_at, delivered_at, order_id))
-
-        # Update escrow_holdings delivery timestamps
-        cursor.execute("""
-            UPDATE escrow_holdings
-               SET delivered_at = ?,
-                   auto_release_at = ?
-             WHERE order_id = ?
-        """, (delivered_at, auto_release_at, order_id))
+        """, (now_str, order_id))
 
         # Release escrow funds to farmer (FR-SET-004)
         release_res = release_escrow(conn, order_id, "buyer_confirmation")
@@ -271,7 +260,7 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
             "order_number": order["order_number"],
             "order_status": "Completed",
             "escrow_status": "RELEASED",
-            "delivered_at": delivered_at,
+            "delivered_at": order["delivered_at"],
             "release_tx_ref": release_res["release_tx_ref"],
         }
     except Exception:
@@ -391,8 +380,8 @@ def dispute_order(
         else:
             raise OrderNotFound()
 
-        if order["order_status"] != "Escrow_Funded":
-            raise InvalidOrderStatus("Only Escrow_Funded orders can be disputed.")
+        if order["order_status"] not in ("Escrow_Funded", "Delivered"):
+            raise InvalidOrderStatus("Only Escrow_Funded or Delivered orders can be disputed.")
 
         now_str = _utcnow_iso()
 

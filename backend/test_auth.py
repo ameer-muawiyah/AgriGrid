@@ -354,14 +354,24 @@ def tc17_role_placeholder_dashboards():
     b_body = r_buyer.json()
     ok_buyer = r_buyer.status_code == 200 and "under construction" in b_body.get("message", "").lower()
 
-    # 2. Transporter
+    # 2. Transporter (Increment 3 FR-LOG-001 active summary)
     u_trans = f"test_trans_{RUN_ID}"
     requests.post(f"{BASE_URL}/api/auth/register", json={"username": u_trans, "password": "TransPass1A", "role": "transporter"})
     r_tl = requests.post(f"{BASE_URL}/api/auth/login", json={"username": u_trans, "password": "TransPass1A"})
     t_tok = r_tl.json().get("token", "")
     r_trans = requests.get(f"{BASE_URL}/dashboard/transporter", headers=auth_header(t_tok))
     t_body = r_trans.json()
-    ok_trans = r_trans.status_code == 200 and "under construction" in t_body.get("message", "").lower()
+    t_data = t_body.get("data", {})
+    ok_trans = (
+        r_trans.status_code == 200
+        and t_body.get("success") is True
+        and "under construction" not in t_body.get("message", "").lower()
+        and t_data.get("role") == "transporter"
+        and all(
+            isinstance(t_data.get(k), int)
+            for k in ("open_jobs_count", "assigned_count", "picked_up_count", "delivered_count")
+        )
+    )
 
     # 3. Agronomist
     u_agro = f"test_agro_{RUN_ID}"

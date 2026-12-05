@@ -590,6 +590,31 @@ def tc_ord_08_rbac_guards():
     )
 
 
+def _deliver_order_via_logistics(order_id: int) -> None:
+    """Re-sequence an Escrow_Funded order through claim -> pickup -> deliver (Inc-3 FR-ORD-010)."""
+    global _transporter_token
+    if not _transporter_token:
+        tr_user = f"trans_escrow_{RUN_TIMESTAMP}"
+        requests.post(
+            f"{API_BASE_URL}/auth/register",
+            json={"username": tr_user, "password": "TransPass1!", "role": "transporter"},
+        )
+        r_tl = requests.post(
+            f"{API_BASE_URL}/auth/login",
+            json={"username": tr_user, "password": "TransPass1!"},
+        )
+        _transporter_token = r_tl.json().get("token", "")
+
+    for step in ("claim", "pickup", "deliver"):
+        resp = requests.post(
+            f"{API_BASE_URL}/logistics/orders/{order_id}/{step}",
+            headers=_auth(_transporter_token),
+        )
+        expected_code = 201 if step == "claim" else 200
+        if resp.status_code != expected_code:
+            raise RuntimeError(f"Logistics {step} failed for order {order_id}: {resp.status_code} {resp.text}")
+
+
 # ===========================================================================
 # 2. DELIVERY CONFIRMATION & ESCROW RELEASE (TC-SET)
 # ===========================================================================
@@ -597,6 +622,9 @@ def tc_ord_08_rbac_guards():
 def tc_set_01_owner_confirm_delivery():
     """Owner buyer confirms delivery: order Completed, escrow RELEASED, farmer wallet credited (0 -> 225k)."""
     global _happy_order_id
+
+    # Advance order through claim -> pickup -> deliver before buyer confirm-delivery
+    _deliver_order_via_logistics(_happy_order_id)
 
     # Buyer Sara confirms delivery on order 1
     r = requests.post(f"{API_BASE_URL}/orders/{_happy_order_id}/confirm-delivery", headers=_auth(_sara_token))
@@ -908,10 +936,31 @@ def tc_dsp_01_party_dispute_funds_frozen():
     finally:
         conn.close()
 
-    all_ok = status_ok and msg_ok and order_disp and escrow_disp and db_order_ok and db_escrow_ok and wallets_unchanged
+    # Delivered-state dispute leg (Inc-3 FR-ORD-012)
+    c_listing_del = _create_and_price_crop(_tahir_token, "Maize", 200.0, 50.0)
+    r_order_del = requests.post(
+        f"{API_BASE_URL}/orders",
+        headers=_auth(_sara_token),
+        json={
+            "listing_id": c_listing_del,
+            "ordered_quantity_kg": 200.0,
+            "destination_warehouse": "Metro Central Hub, Lahore",
+            "max_temperature_celsius": 18.0,
+        },
+    )
+    del_order_id = r_order_del.json()["data"]["order_id"]
+    _deliver_order_via_logistics(del_order_id)
+    r_disp_del = requests.post(f"{API_BASE_URL}/orders/{del_order_id}/dispute", headers=_auth(_sara_token))
+    del_disp_ok = (
+        r_disp_del.status_code == 200
+        and r_disp_del.json().get("data", {}).get("order_status") == "Disputed"
+        and r_disp_del.json().get("data", {}).get("escrow_status") == "DISPUTED"
+    )
+
+    all_ok = status_ok and msg_ok and order_disp and escrow_disp and db_order_ok and db_escrow_ok and wallets_unchanged and del_disp_ok
     detail = (
         f"status={r_disp.status_code} order_status='{res.get('order_status')}' "
-        f"escrow_status='{res.get('escrow_status')}' wallets_frozen={wallets_unchanged}"
+        f"escrow_status='{res.get('escrow_status')}' wallets_frozen={wallets_unchanged} del_disp_ok={del_disp_ok}"
     )
 
     _check(
@@ -928,7 +977,7 @@ def tc_dsp_02_dispute_frozen_boundary_guards():
     r_redisp = requests.post(f"{API_BASE_URL}/orders/{_disputed_order_id}/dispute", headers=_auth(_sara_token))
     redisp_400 = (
         r_redisp.status_code == 400
-        and r_redisp.json().get("error") == "Only Escrow_Funded orders can be disputed."
+        and r_redisp.json().get("error") == "Only Escrow_Funded or Delivered orders can be disputed."
     )
 
     # 2. Confirming disputed order
@@ -1065,6 +1114,9 @@ def _teardown_baseline():
     cursor = conn.cursor()
     try:
         cursor.execute("PRAGMA foreign_keys = OFF;")
+        cursor.execute("DELETE FROM temperature_readings;")
+        cursor.execute("DELETE FROM deliveries;")
+        cursor.execute("DELETE FROM transporters WHERE user_id IN (SELECT id FROM users WHERE username NOT IN ('tahir_farmer', 'sara_buyer', 'ali_transporter'));")
         cursor.execute("DELETE FROM escrow_holdings;")
         cursor.execute("DELETE FROM orders;")
         cursor.execute("DELETE FROM yield_forecasts WHERE listing_id > 4;")

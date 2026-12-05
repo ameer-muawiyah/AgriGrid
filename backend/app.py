@@ -617,7 +617,19 @@ def _register_auth_routes(app: Flask, get_db) -> None:
             "message": "Farmer Dashboard — functional in Increment 1.",
         }), 200
 
-    for _role in ("buyer", "transporter", "agronomist", "compliance"):
+    @app.route("/dashboard/transporter", methods=["GET"])
+    @token_required
+    @role_required("transporter")
+    def dashboard_transporter():
+        from services.logistics_service import get_transporter_dashboard_summary
+        summary = get_transporter_dashboard_summary(get_db(), g.user_id)
+        return jsonify({
+            "success": True,
+            "message": "Transporter Console — active in Increment 3.",
+            "data": summary,
+        }), 200
+
+    for _role in ("buyer", "agronomist", "compliance"):
         # Build placeholder routes for non-farmer dashboards (FR-LGN-013)
         def _make_placeholder(role_name):
             @token_required

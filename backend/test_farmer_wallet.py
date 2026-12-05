@@ -180,9 +180,31 @@ def tc_wlt_01_new_farmer_no_wallet():
     )
 
 
+def _deliver_order_via_logistics(order_id: int, transporter_token: str) -> None:
+    """Re-sequence an Escrow_Funded order through claim -> pickup -> deliver (Inc-3 FR-ORD-010)."""
+    for step in ("claim", "pickup", "deliver"):
+        resp = requests.post(
+            f"{API_BASE_URL}/logistics/orders/{order_id}/{step}",
+            headers=_auth(transporter_token),
+        )
+        expected_code = 201 if step == "claim" else 200
+        if resp.status_code != expected_code:
+            raise RuntimeError(f"Logistics {step} failed for order {order_id}: {resp.status_code} {resp.text}")
+
+
 def tc_wlt_02_balance_after_settlement():
-    """Balance after settlement: fresh farmer lists crop, buyer orders & confirms delivery -> balance equals order total; second sale accumulates."""
-    # 1. Register fresh farmer
+    """Balance after settlement: fresh farmer lists crop, buyer orders, transporter delivers & buyer confirms -> balance equals order total; second sale accumulates."""
+    # 1. Register fresh farmer & transporter
+    tr_user = f"trans_wlt_set_{RUN_TIMESTAMP}"
+    requests.post(
+        f"{API_BASE_URL}/auth/register",
+        json={"username": tr_user, "password": "TransPass1!", "role": "transporter"},
+    )
+    t_token = requests.post(
+        f"{API_BASE_URL}/auth/login",
+        json={"username": tr_user, "password": "TransPass1!"},
+    ).json().get("token", "")
+
     f_user = f"farmer_sales_{RUN_TIMESTAMP}"
     requests.post(
         f"{API_BASE_URL}/auth/register",
@@ -242,7 +264,8 @@ def tc_wlt_02_balance_after_settlement():
     ord1_id = r_ord1.json()["data"]["order_id"]
     order1_total = r_ord1.json()["data"]["total_amount_pkr"]  # 45,000.00
 
-    # Buyer confirms delivery -> settlement releases escrow to farmer
+    # Re-sequence through logistics (claim -> pickup -> deliver) then buyer confirms
+    _deliver_order_via_logistics(ord1_id, t_token)
     r_conf1 = requests.post(f"{API_BASE_URL}/orders/{ord1_id}/confirm-delivery", headers=_auth(b_token))
     conf1_ok = r_conf1.status_code == 200
 
@@ -282,7 +305,8 @@ def tc_wlt_02_balance_after_settlement():
     ord2_id = r_ord2.json()["data"]["order_id"]
     order2_total = r_ord2.json()["data"]["total_amount_pkr"]  # 30,000.00
 
-    # Buyer confirms delivery
+    # Re-sequence through logistics (claim -> pickup -> deliver) then buyer confirms
+    _deliver_order_via_logistics(ord2_id, t_token)
     r_conf2 = requests.post(f"{API_BASE_URL}/orders/{ord2_id}/confirm-delivery", headers=_auth(b_token))
     conf2_ok = r_conf2.status_code == 200
 
@@ -378,6 +402,9 @@ def _teardown_baseline():
         cursor.execute("PRAGMA foreign_keys = OFF;")
         cursor.execute("DELETE FROM telemetry_cache;")
         cursor.execute("DELETE FROM yield_forecasts;")
+        cursor.execute("DELETE FROM temperature_readings;")
+        cursor.execute("DELETE FROM deliveries;")
+        cursor.execute("DELETE FROM transporters WHERE user_id IN (SELECT id FROM users WHERE username NOT IN ('tahir_farmer', 'sara_buyer', 'ali_transporter'));")
         cursor.execute("DELETE FROM escrow_holdings;")
         cursor.execute("DELETE FROM orders;")
         cursor.execute("DELETE FROM listings WHERE id > 4;")

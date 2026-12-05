@@ -167,6 +167,49 @@ def _run_in_immediate_tx(conn: sqlite3.Connection, fn):
 # ---------------------------------------------------------------------------
 # Service Operations — Read Paths
 # ---------------------------------------------------------------------------
+def get_transporter_dashboard_summary(
+    conn: sqlite3.Connection,
+    user_id: int,
+) -> dict[str, Any]:
+    """
+    Return active Transporter Console summary counts (FR-LOG-001 / §5.5):
+      - open_jobs_count: unassigned Escrow_Funded orders
+      - assigned_count / picked_up_count / delivered_count for this transporter
+    """
+    open_row = conn.execute(
+        """
+        SELECT COUNT(*) AS total
+          FROM orders o
+          LEFT JOIN deliveries d ON d.order_id = o.id
+         WHERE o.order_status = 'Escrow_Funded' AND d.id IS NULL
+        """
+    ).fetchone()
+    open_jobs_count = int(open_row["total"]) if open_row else 0
+
+    counts = {"Assigned": 0, "Picked_Up": 0, "Delivered": 0}
+    rows = conn.execute(
+        """
+        SELECT d.status, COUNT(*) AS cnt
+          FROM deliveries d
+          JOIN transporters t ON d.transporter_id = t.id
+         WHERE t.user_id = ?
+           AND d.status IN ('Assigned', 'Picked_Up', 'Delivered')
+         GROUP BY d.status
+        """,
+        (int(user_id),),
+    ).fetchall()
+    for row in rows:
+        counts[row["status"]] = int(row["cnt"])
+
+    return {
+        "role": "transporter",
+        "open_jobs_count": open_jobs_count,
+        "assigned_count": counts["Assigned"],
+        "picked_up_count": counts["Picked_Up"],
+        "delivered_count": counts["Delivered"],
+    }
+
+
 def get_open_jobs(
     conn: sqlite3.Connection,
     page: int = 1,

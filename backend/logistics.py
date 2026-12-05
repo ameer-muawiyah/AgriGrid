@@ -1,17 +1,17 @@
 """
 Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    logistics.py
-Module:  Logistics Dispatch & Cold-Chain Blueprint (Phase 1 Shell)
-Version: 1.0  (Increment 3 — Phase 1)
-Source:  AG-PLAN-INC3-001 v1.0 APPROVED (§6, §9 Task 1.3)
+Module:  Logistics Dispatch & Cold-Chain Blueprint
+Version: 2.0  (Increment 3 — Phase 2 Delivery Tracking)
+Source:  AG-PLAN-INC3-001 v1.0 APPROVED (§6, §9 Task 2.1)
          Increment 3 API Contracts Delta (§2.5, §3–§4)
 
 Purpose
 -------
-Registers all /api/logistics/* routes with @token_required and role guards.
-In Phase 1, GET /api/logistics/jobs returns the paginated open-jobs envelope;
-state-changing and detail endpoints (claim/pickup/deliver/temperature) remain
-unwired shells pending Phase 2/3 controller wiring.
+HTTP controller for /api/logistics/* delivery dispatch endpoints.
+In Phase 2, delivery endpoints (/jobs, /assigned, /claim, /pickup, /deliver,
+/orders/<id>) are wired to logistics_service.py; cold-chain temperature
+endpoints remain Phase 1 shells pending Phase 3 (Task 3.1).
 """
 
 from __future__ import annotations
@@ -20,7 +20,10 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from auth import token_required
 import services.logistics_service as logistics_service
-from services.logistics_service import InvalidFilterParametersError
+from services.logistics_service import (
+    InvalidFilterParametersError,
+    LogisticsError,
+)
 
 logistics_bp = Blueprint("logistics", __name__, url_prefix="/api/logistics")
 
@@ -89,23 +92,40 @@ def list_open_jobs():
 @logistics_bp.route("/assigned", methods=["GET"])
 @token_required
 def list_assigned_deliveries():
-    """Phase 1 shell for transporter assigned deliveries list."""
+    """Return paginated deliveries claimed by the authenticated transporter."""
     if g.role != "transporter":
         return _deny_role()
 
+    allowed_params = {"status", "page", "limit"}
+    if not set(request.args.keys()).issubset(allowed_params):
+        return jsonify({"success": False, "error": "Invalid filter parameters."}), 400
+
+    status_filter = request.args.get("status")
+    if status_filter is not None and status_filter.strip() != "":
+        status_filter = status_filter.strip()
+    else:
+        status_filter = None
+
     try:
         page, limit = _parse_pagination()
-    except InvalidFilterParametersError as exc:
+        result = logistics_service.get_assigned_deliveries(
+            current_app.get_db(),
+            user_id=g.user_id,
+            status=status_filter,
+            page=page,
+            limit=limit,
+        )
+    except LogisticsError as exc:
         return jsonify({"success": False, "error": exc.message}), exc.status_code
 
     return (
         jsonify(
             {
                 "success": True,
-                "data": [],
-                "page": page,
-                "limit": limit,
-                "total": 0,
+                "data": result["items"],
+                "page": result["page"],
+                "limit": result["limit"],
+                "total": result["total"],
             }
         ),
         200,
@@ -115,37 +135,94 @@ def list_assigned_deliveries():
 @logistics_bp.route("/orders/<int:order_id>/claim", methods=["POST"])
 @token_required
 def claim_delivery_job(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 2)."""
+    """Atomically claim an unassigned Escrow_Funded order."""
     if g.role != "transporter":
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    try:
+        result = logistics_service.claim_job(
+            current_app.get_db(),
+            order_id=order_id,
+            user_id=g.user_id,
+        )
+    except LogisticsError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 201
 
 
 @logistics_bp.route("/orders/<int:order_id>/pickup", methods=["POST"])
 @token_required
 def confirm_pickup(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 2)."""
+    """Confirm pickup handshake by the assigned transporter."""
     if g.role != "transporter":
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    try:
+        result = logistics_service.confirm_pickup(
+            current_app.get_db(),
+            order_id=order_id,
+            user_id=g.user_id,
+        )
+    except LogisticsError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 200
 
 
 @logistics_bp.route("/orders/<int:order_id>/deliver", methods=["POST"])
 @token_required
 def confirm_delivery(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 2)."""
+    """Confirm physical delivery at destination warehouse by assigned transporter."""
     if g.role != "transporter":
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    payload = request.get_json(silent=True)
+    if payload is not None and not isinstance(payload, dict):
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Delivery note must be 500 characters or fewer.",
+                }
+            ),
+            400,
+        )
+    delivery_note = payload.get("delivery_note") if isinstance(payload, dict) else None
+
+    try:
+        result = logistics_service.confirm_delivery(
+            current_app.get_db(),
+            order_id=order_id,
+            user_id=g.user_id,
+            delivery_note=delivery_note,
+        )
+    except LogisticsError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 200
 
 
 @logistics_bp.route("/orders/<int:order_id>", methods=["GET"])
 @token_required
 def get_order_delivery_detail(order_id: int):
-    """Phase 1 auth/role guard shell (wiring deferred to Phase 2)."""
+    """Return delivery manifest and temperature summary for assigned transporter or party."""
     if g.role not in {"transporter", "buyer", "farmer"}:
         return _deny_role()
-    return jsonify({"success": False, "error": "Order not found."}), 404
+
+    try:
+        result = logistics_service.get_delivery_detail(
+            current_app.get_db(),
+            order_id=order_id,
+            role=g.role,
+            user_id=g.user_id,
+            buyer_id=g.buyer_id,
+            farmer_id=g.farmer_id,
+        )
+    except LogisticsError as exc:
+        return jsonify({"success": False, "error": exc.message}), exc.status_code
+
+    return jsonify({"success": True, "data": result}), 200
 
 
 @logistics_bp.route("/orders/<int:order_id>/temperature", methods=["POST"])
