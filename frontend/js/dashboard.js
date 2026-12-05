@@ -108,6 +108,8 @@ const forecastConfidenceTier = document.getElementById('forecastConfidenceTier')
 const forecastHarvestDate = document.getElementById('forecastHarvestDate');
 const forecastEnvIndex = document.getElementById('forecastEnvIndex');
 const forecastIrrigationAdvice = document.getElementById('forecastIrrigationAdvice');
+const forecastAiExplanation = document.getElementById('forecastAiExplanation');
+const forecastAiSource = document.getElementById('forecastAiSource');
 const forecastGpsCoords = document.getElementById('forecastGpsCoords');
 const forecastTelemetryContainer = document.getElementById('forecastTelemetryContainer');
 
@@ -896,7 +898,15 @@ if (confirmDeleteBtn) {
 // 7B. PREDICTIVE YIELD FORECAST & TELEMETRY ENGINE (Increment 2 Phase 4)
 // =========================================================================
 
+let activeForecastExplainRequestId = 0;
+let activeForecastExplainAbortController = null;
+
 function closeForecastModal() {
+  activeForecastExplainRequestId += 1;
+  if (activeForecastExplainAbortController) {
+    activeForecastExplainAbortController.abort();
+    activeForecastExplainAbortController = null;
+  }
   if (forecastModal) {
     forecastModal.classList.add('hidden');
   }
@@ -1017,6 +1027,15 @@ async function openForecastModal(forecast, listingId) {
     forecastIrrigationAdvice.textContent = forecast.irrigation_advice || 'Maintain standard irrigation schedule.';
   }
 
+  // AI Forecast Explanation (async; modal opens immediately without waiting)
+  const explainRequestId = ++activeForecastExplainRequestId;
+  if (forecastAiExplanation) {
+    forecastAiExplanation.textContent = 'Loading explanation…';
+  }
+  if (forecastAiSource) {
+    forecastAiSource.textContent = '';
+  }
+
   // Telemetry context (Weather & Soil)
   const crop = currentCropsList.find(c => Number(c.listing_id || c.id) === Number(listingId));
   const lat = crop ? crop.gps_latitude : null;
@@ -1033,6 +1052,67 @@ async function openForecastModal(forecast, listingId) {
   await loadTelemetryContext(lat, lon);
 
   forecastModal.classList.remove('hidden');
+  loadForecastExplanation(forecast.forecast_id, explainRequestId);
+}
+
+function formatAiSourceLabel(source) {
+  if (source === 'llm') return 'AI explanation';
+  if (source === 'cached') return 'Saved explanation';
+  if (source === 'template') return 'Standard summary';
+  return '';
+}
+
+/**
+ * Asynchronously fetch AI/template explanation for a persisted forecast
+ */
+async function loadForecastExplanation(forecastId, requestId) {
+  if (!forecastAiExplanation) return;
+
+  if (!forecastId) {
+    forecastAiExplanation.textContent = 'Explanation unavailable right now.';
+    if (forecastAiSource) forecastAiSource.textContent = '';
+    return;
+  }
+
+  if (activeForecastExplainAbortController) {
+    activeForecastExplainAbortController.abort();
+  }
+  const controller = new AbortController();
+  activeForecastExplainAbortController = controller;
+
+  try {
+    const resp = await fetch(`${API_BASE_URL}/ai/explain-forecast`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders()
+      },
+      body: JSON.stringify({ forecast_id: Number(forecastId) }),
+      signal: controller.signal
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (requestId !== activeForecastExplainRequestId) return;
+
+    if (resp.ok && data && data.success && data.data && data.data.explanation) {
+      forecastAiExplanation.textContent = String(data.data.explanation);
+      if (forecastAiSource) {
+        forecastAiSource.textContent = formatAiSourceLabel(data.data.source);
+      }
+    } else {
+      forecastAiExplanation.textContent = 'Explanation unavailable right now.';
+      if (forecastAiSource) forecastAiSource.textContent = '';
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (requestId !== activeForecastExplainRequestId) return;
+    forecastAiExplanation.textContent = 'Explanation unavailable right now.';
+    if (forecastAiSource) forecastAiSource.textContent = '';
+  } finally {
+    if (activeForecastExplainAbortController === controller) {
+      activeForecastExplainAbortController = null;
+    }
+  }
 }
 
 /**
