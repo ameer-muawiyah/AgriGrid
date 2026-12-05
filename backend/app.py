@@ -208,6 +208,7 @@ def create_app() -> Flask:
     from telemetry import telemetry_bp
     from wallet import wallet_bp
     yield_bp = importlib.import_module("yield").yield_bp
+    ai_bp = importlib.import_module("ai").ai_bp
 
     app.register_blueprint(crops_bp)
     app.register_blueprint(marketplace_bp)
@@ -215,6 +216,7 @@ def create_app() -> Flask:
     app.register_blueprint(telemetry_bp)
     app.register_blueprint(yield_bp)
     app.register_blueprint(wallet_bp)
+    app.register_blueprint(ai_bp)
 
     # ------------------------------------------------------------------
     # Telemetry Cache Startup Purge (PD-9)

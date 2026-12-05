@@ -1052,13 +1052,33 @@ input:-webkit-autofill:focus {
   color: var(--ink);
 }
 
-.forecast-advisory-block {
+.forecast-advisory-block,
+.forecast-ai-block {
   background: var(--surface);
   border: 1.5px solid var(--line);
   border-left: 4px solid var(--clay);
   border-radius: 12px;
   padding: 14px 16px;
   margin-bottom: 16px;
+}
+
+.ai-source-tag {
+  margin-left: auto;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10.5px;
+  color: var(--ink-soft);
+  background: var(--surface-2);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.ai-source-tag:empty {
+  display: none;
+}
+
+.forecast-ai-block.ai-streaming #forecastAiExplanation {
+  opacity: 0.65;
+  transition: opacity 0.2s ease;
 }
 
 .advisory-header {
