@@ -263,13 +263,16 @@ def get_open_jobs(
                b.warehouse_gps_longitude,
                o.max_temperature_celsius,
                fu.username AS farmer_name,
-               o.created_at
+               o.created_at,
+               dfh.held_amount_pkr AS delivery_fee_pkr,
+               dfh.fee_status AS fee_status
           FROM orders o
           JOIN listings l ON o.listing_id = l.id
           JOIN farmers f ON o.farmer_id = f.id
           JOIN users fu ON f.user_id = fu.id
           JOIN buyers b ON o.buyer_id = b.id
           LEFT JOIN deliveries d ON d.order_id = o.id
+          LEFT JOIN delivery_fee_holdings dfh ON dfh.order_id = o.id
          WHERE {where_sql}
          ORDER BY o.created_at DESC, o.id DESC
          LIMIT ? OFFSET ?
@@ -297,6 +300,12 @@ def get_open_jobs(
             "max_temperature_celsius": float(r["max_temperature_celsius"]),
             "farmer_name": r["farmer_name"],
             "created_at": r["created_at"],
+            "delivery_fee_pkr": (
+                float(r["delivery_fee_pkr"])
+                if r["delivery_fee_pkr"] is not None
+                else None
+            ),
+            "fee_status": r["fee_status"],
         }
         for r in rows
     ]
@@ -355,7 +364,9 @@ def get_assigned_deliveries(
                d.assigned_at,
                d.picked_up_at,
                d.delivered_at,
-               d.delivery_note
+               d.delivery_note,
+               dfh.held_amount_pkr AS delivery_fee_pkr,
+               dfh.fee_status AS fee_status
           FROM deliveries d
           JOIN transporters t ON d.transporter_id = t.id
           JOIN orders o ON d.order_id = o.id
@@ -363,6 +374,7 @@ def get_assigned_deliveries(
           JOIN farmers f ON o.farmer_id = f.id
           JOIN users fu ON f.user_id = fu.id
           JOIN buyers b ON o.buyer_id = b.id
+          LEFT JOIN delivery_fee_holdings dfh ON dfh.order_id = o.id
          WHERE {where_sql}
          ORDER BY d.assigned_at DESC, d.id DESC
          LIMIT ? OFFSET ?
@@ -409,6 +421,12 @@ def get_assigned_deliveries(
                 "delivered_at": r["delivered_at"],
                 "delivery_note": r["delivery_note"],
                 "temperature_summary": temp_summary,
+                "delivery_fee_pkr": (
+                    float(r["delivery_fee_pkr"])
+                    if r["delivery_fee_pkr"] is not None
+                    else None
+                ),
+                "fee_status": r["fee_status"],
             }
         )
     return {"items": items, "page": page, "limit": limit, "total": total}

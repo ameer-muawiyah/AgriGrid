@@ -22,6 +22,15 @@ import sqlite3
 from typing import Any
 
 from services.escrow_service import release_escrow, refund_escrow
+from services.payments_service import (
+    DeliveryFeeBelowMinimumError,
+    compute_delivery_fee_floor,
+    create_fee_holding,
+    freeze_delivery_fee,
+    refund_delivery_fee,
+    release_delivery_fee,
+    validate_delivery_fee_amount,
+)
 
 VALID_ORDER_STATUSES = {
     "Escrow_Funded",
@@ -96,6 +105,7 @@ def create_order(
     ordered_quantity_kg: float,
     destination_warehouse: str,
     max_temperature_celsius: float,
+    delivery_fee_pkr: Any = None,
 ) -> dict[str, Any]:
     """
     Execute atomic digital escrow checkout (Endpoint 5 / Diagram 3).
@@ -108,7 +118,8 @@ def create_order(
     try:
         # Step 1: Listing SELECT by id
         cursor.execute("""
-            SELECT id, farmer_id, quantity_kg, asking_price_per_kg, status, is_deleted
+            SELECT id, farmer_id, quantity_kg, asking_price_per_kg, status, is_deleted,
+                   gps_latitude, gps_longitude
               FROM listings
              WHERE id = ?
         """, (listing_id,))
@@ -129,11 +140,34 @@ def create_order(
         if abs(float(ordered_quantity_kg) - float(listing["quantity_kg"])) > 1e-6:
             raise PartialQuantityNotSupported()
 
-        # Step 5: Buyer wallet balance check
+        # Step 4b: Recompute delivery-fee floor and validate optional delivery_fee_pkr
+        cursor.execute(
+            "SELECT warehouse_gps_latitude, warehouse_gps_longitude FROM buyers WHERE id = ?",
+            (buyer_id,),
+        )
+        buyer_row = cursor.fetchone()
+        warehouse_lat = buyer_row["warehouse_gps_latitude"] if buyer_row else None
+        warehouse_lon = buyer_row["warehouse_gps_longitude"] if buyer_row else None
+        floor_fee_pkr, _, _ = compute_delivery_fee_floor(
+            listing["gps_latitude"],
+            listing["gps_longitude"],
+            warehouse_lat,
+            warehouse_lon,
+            float(listing["quantity_kg"]),
+        )
+
+        validated_fee: float | None = None
+        if delivery_fee_pkr is not None:
+            validated_fee = validate_delivery_fee_amount(delivery_fee_pkr)
+            if validated_fee < floor_fee_pkr:
+                raise DeliveryFeeBelowMinimumError()
+
+        # Step 5: Buyer wallet balance check (crop total + optional delivery fee)
         total_amount = round(float(listing["quantity_kg"]) * float(listing["asking_price_per_kg"]), 2)
+        total_debit = total_amount + (validated_fee if validated_fee is not None else 0.0)
         cursor.execute("SELECT balance_pkr FROM buyer_wallets WHERE buyer_id = ?", (buyer_id,))
         wallet = cursor.fetchone()
-        if not wallet or float(wallet["balance_pkr"]) < total_amount:
+        if not wallet or float(wallet["balance_pkr"]) < total_debit:
             raise InsufficientBalance()
 
         now_dt = datetime.now(timezone.utc)
@@ -146,7 +180,7 @@ def create_order(
                SET balance_pkr = round(balance_pkr - ?, 2),
                    updated_at = ?
              WHERE buyer_id = ?
-        """, (total_amount, now_str, buyer_id))
+        """, (total_debit, now_str, buyer_id))
 
         # 6b. Insert order record (status = 'Escrow_Funded')
         cursor.execute("""
@@ -183,6 +217,10 @@ def create_order(
             )
         """, (order_id, total_amount, now_str))
 
+        # 6d2. Insert separate delivery fee holding when fee was posted
+        if validated_fee is not None:
+            create_fee_holding(conn, order_id, validated_fee, now=now_str)
+
         # 6e. Transition listing status to 'Sold'
         cursor.execute("""
             UPDATE listings
@@ -210,6 +248,8 @@ def create_order(
             "max_temperature_celsius": float(max_temperature_celsius),
             "remaining_wallet_balance_pkr": remaining_balance,
             "created_at": now_str,
+            "delivery_fee_pkr": float(validated_fee) if validated_fee is not None else None,
+            "delivery_fee_floor_pkr": int(floor_fee_pkr),
         }
     except Exception:
         conn.execute("ROLLBACK;")
@@ -252,6 +292,7 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
 
         # Release escrow funds to farmer (FR-SET-004)
         release_res = release_escrow(conn, order_id, "buyer_confirmation")
+        fee_res = release_delivery_fee(conn, order_id, "buyer_confirmation")
 
         conn.execute("COMMIT;")
 
@@ -262,6 +303,9 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
             "escrow_status": "RELEASED",
             "delivered_at": order["delivered_at"],
             "release_tx_ref": release_res["release_tx_ref"],
+            "delivery_fee_pkr": fee_res["delivery_fee_pkr"],
+            "fee_status": fee_res["fee_status"],
+            "fee_release_tx_ref": fee_res["fee_release_tx_ref"],
         }
     except Exception:
         conn.execute("ROLLBACK;")
@@ -309,6 +353,7 @@ def cancel_order(
 
         trigger = "buyer_cancellation" if caller_role == "buyer" else "farmer_cancellation"
         refund_res = refund_escrow(conn, order_id, trigger)
+        fee_refund_res = refund_delivery_fee(conn, order_id, trigger)
 
         now_str = _utcnow_iso()
 
@@ -338,6 +383,8 @@ def cancel_order(
             "refunded_amount_pkr": refund_res["refunded_amount_pkr"],
             "listing_id": order["listing_id"],
             "listing_status": "Active",
+            "delivery_fee_pkr": fee_refund_res["delivery_fee_pkr"],
+            "fee_status": fee_refund_res["fee_status"],
         }
     except Exception:
         conn.execute("ROLLBACK;")
@@ -400,6 +447,8 @@ def dispute_order(
              WHERE order_id = ?
         """, (order_id,))
 
+        fee_freeze_res = freeze_delivery_fee(conn, order_id)
+
         conn.execute("COMMIT;")
 
         return {
@@ -407,6 +456,7 @@ def dispute_order(
             "order_number": order["order_number"],
             "order_status": "Disputed",
             "escrow_status": "DISPUTED",
+            "fee_status": fee_freeze_res["fee_status"],
         }
     except Exception:
         conn.execute("ROLLBACK;")
@@ -423,12 +473,15 @@ _ORDER_DELIVERY_SELECT_COLS = """
                      FROM temperature_readings tr
                     WHERE tr.delivery_id = d.id
                       AND tr.temperature_c > o.max_temperature_celsius
-               ) AS temperature_breach"""
+               ) AS temperature_breach,
+               dfh.held_amount_pkr AS delivery_fee_pkr,
+               dfh.fee_status AS fee_status"""
 
 _ORDER_DELIVERY_LEFT_JOINS = """
           LEFT JOIN deliveries d ON d.order_id = o.id
           LEFT JOIN transporters t ON d.transporter_id = t.id
-          LEFT JOIN users tu ON t.user_id = tu.id"""
+          LEFT JOIN users tu ON t.user_id = tu.id
+          LEFT JOIN delivery_fee_holdings dfh ON dfh.order_id = o.id"""
 
 
 def _serialize_order_rows(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:

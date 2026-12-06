@@ -24,6 +24,8 @@ from services.order_service import (
     OrderError,
     VALID_ORDER_STATUSES,
 )
+import services.payments_service as payments_service
+from services.payments_service import PaymentsError
 
 orders_bp = Blueprint("orders", __name__, url_prefix="/api/orders")
 
@@ -90,6 +92,8 @@ def checkout_order():
     if not isinstance(max_temperature_celsius, (int, float)) or isinstance(max_temperature_celsius, bool):
         return jsonify({"success": False, "error": "All checkout fields are required."}), 400
 
+    delivery_fee_pkr = payload.get("delivery_fee_pkr")
+
     db = _get_db()
     try:
         result = order_service.create_order(
@@ -99,13 +103,75 @@ def checkout_order():
             ordered_quantity_kg=float(ordered_quantity_kg),
             destination_warehouse=destination_warehouse.strip(),
             max_temperature_celsius=float(max_temperature_celsius),
+            delivery_fee_pkr=delivery_fee_pkr,
         )
         return jsonify({
             "success": True,
             "message": "Order created successfully. Escrow funds locked.",
             "data": result,
         }), 201
-    except OrderError as err:
+    except (OrderError, PaymentsError) as err:
+        return jsonify({"success": False, "error": err.message}), err.status_code
+
+
+# ===========================================================================
+# ROUTE 1B — POST /api/orders/delivery-fee-quote  (Advisory Delivery Fee Quote)
+# AG-API-INC4-001 §3.1 (FR-PAY-002)
+# ===========================================================================
+@orders_bp.route("/delivery-fee-quote", methods=["POST"])
+@token_required
+def quote_delivery_fee():
+    """
+    Compute advisory delivery-fee floor and distance for a listing.
+    Role: buyer only.
+    """
+    if g.role != "buyer":
+        return jsonify({"success": False, "error": "Access denied."}), 403
+
+    payload = request.get_json(silent=True)
+    listing_id = payload.get("listing_id") if isinstance(payload, dict) else None
+    if listing_id is None or isinstance(listing_id, bool) or not isinstance(listing_id, int):
+        return jsonify({"success": False, "error": "Listing not found."}), 404
+
+    db = _get_db()
+    try:
+        quote = payments_service.get_delivery_fee_quote(
+            conn=db,
+            listing_id=listing_id,
+            buyer_id=g.buyer_id,
+        )
+        return jsonify({"success": True, "data": quote}), 200
+    except PaymentsError as err:
+        return jsonify({"success": False, "error": err.message}), err.status_code
+
+
+# ===========================================================================
+# ROUTE 1C — POST /api/orders/<id>/delivery-fee  (Raise / First-Post Fee)
+# AG-API-INC4-001 §3.2 (FR-PAY-003)
+# ===========================================================================
+@orders_bp.route("/<int:order_id>/delivery-fee", methods=["POST"])
+@token_required
+def update_delivery_fee(order_id: int):
+    """
+    First-post or strictly raise delivery fee on an unclaimed Escrow_Funded order.
+    Role: buyer only (order owner).
+    """
+    if g.role != "buyer":
+        return jsonify({"success": False, "error": "Access denied."}), 403
+
+    payload = request.get_json(silent=True)
+    new_fee_pkr = payload.get("delivery_fee_pkr") if isinstance(payload, dict) else None
+
+    db = _get_db()
+    try:
+        result = payments_service.raise_delivery_fee(
+            conn=db,
+            order_id=order_id,
+            buyer_id=g.buyer_id,
+            new_fee_pkr=new_fee_pkr,
+        )
+        return jsonify({"success": True, "data": result}), 200
+    except PaymentsError as err:
         return jsonify({"success": False, "error": err.message}), err.status_code
 
 
