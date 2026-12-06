@@ -299,11 +299,27 @@
                   <span class="field-hint">Between −25°C and 30°C</span>
                 </div>
 
-                <!-- Total Escrow Commitment -->
+                <!-- Delivery Fee (Required, >= quoted floor) -->
                 <div class="checkout-field">
-                  <label>Total</label>
-                  <div id="checkoutTotalCommitment" class="checkout-total-val">Rs 0</div>
-                  <span class="field-hint">Deducted from your escrow wallet</span>
+                  <label for="checkoutDeliveryFee">Delivery Fee (PKR) <span class="required-star">*</span></label>
+                  <input type="number" id="checkoutDeliveryFee" class="checkout-input" step="1" min="1" placeholder="Loading floor…" required>
+                  <span id="checkoutFeeFloor" class="field-hint">Loading minimum delivery fee…</span>
+                </div>
+              </div>
+
+              <!-- Commitment Breakdown (Crop Total + Delivery Fee + Total Commitment) -->
+              <div class="checkout-breakdown">
+                <div class="breakdown-row">
+                  <span class="breakdown-lbl">Crop Total</span>
+                  <span id="checkoutTotalCommitment" class="breakdown-val">Rs 0</span>
+                </div>
+                <div class="breakdown-row">
+                  <span class="breakdown-lbl">Delivery Fee</span>
+                  <span id="checkoutDeliveryFeeDisplay" class="breakdown-val">Rs —</span>
+                </div>
+                <div class="breakdown-row total">
+                  <span class="breakdown-lbl">Total Commitment</span>
+                  <span id="checkoutCombinedTotal" class="breakdown-val">Rs 0</span>
                 </div>
               </div>
 
@@ -327,8 +343,12 @@
                   <span class="s-val mono" id="successOrderNumber">ORD-2026-XXXX</span>
                 </div>
                 <div class="s-row">
-                  <span class="s-lbl">Total:</span>
+                  <span class="s-lbl">Crop Total:</span>
                   <span class="s-val mono" id="successOrderTotal">Rs 0</span>
+                </div>
+                <div class="s-row">
+                  <span class="s-lbl">Delivery Fee:</span>
+                  <span class="s-val mono" id="successDeliveryFee">Rs —</span>
                 </div>
                 <div class="s-row">
                   <span class="s-lbl">Remaining Balance:</span>

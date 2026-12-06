@@ -98,6 +98,11 @@ let currentBuyerOrdersStatus = '';
 let pendingBuyerOrderActionHandler = null;
 let isBuyerOrderActionSubmitting = false;
 let activeConfirmModalSeq = 0;
+let activeModalSeq = 0;
+let activeModalConfirmLabel = 'Confirm';
+let raiseFeeWrap = null;
+let raiseFeeInfoText = null;
+let raiseFeeInput = null;
 
 function ensureOrderActionModalAlert() {
   if (!orderActionModal) return null;
@@ -110,6 +115,41 @@ function ensureOrderActionModalAlert() {
     orderActionModalMessage.parentElement.insertBefore(alertEl, orderActionModalMessage);
   }
   return alertEl;
+}
+
+function ensureRaiseFeeModalControls() {
+  if (!orderActionModal || !orderActionModalMessage || !orderActionModalMessage.parentElement) return null;
+  if (!raiseFeeWrap) {
+    raiseFeeWrap = document.createElement('div');
+    raiseFeeWrap.className = 'form-field hidden';
+    raiseFeeWrap.style.marginTop = '14px';
+    raiseFeeWrap.style.marginBottom = '0';
+
+    raiseFeeInfoText = document.createElement('div');
+    raiseFeeInfoText.className = 'field-hint';
+    raiseFeeInfoText.style.marginBottom = '8px';
+
+    const label = document.createElement('label');
+    label.textContent = 'New Delivery Fee (PKR)';
+
+    raiseFeeInput = document.createElement('input');
+    raiseFeeInput.type = 'number';
+    raiseFeeInput.step = '1';
+    raiseFeeInput.min = '1';
+    raiseFeeInput.placeholder = 'Enter delivery fee (PKR)';
+    raiseFeeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitBuyerOrderActionModal();
+      }
+    });
+
+    raiseFeeWrap.appendChild(raiseFeeInfoText);
+    raiseFeeWrap.appendChild(label);
+    raiseFeeWrap.appendChild(raiseFeeInput);
+    orderActionModalMessage.parentElement.appendChild(raiseFeeWrap);
+  }
+  return raiseFeeWrap;
 }
 
 // Crop Taxonomy & Emojis
@@ -145,6 +185,36 @@ function formatPriceRs(val) {
 function formatTotalRs(val) {
   const num = parseFloat(val) || 0;
   return `Rs ${Math.round(num).toLocaleString('en-US')}`;
+}
+
+function formatFeeRs(val) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num)) return 'No fee posted';
+  const hasFraction = Math.abs(num - Math.round(num)) >= 0.005;
+  return `Rs ${num.toLocaleString('en-US', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0
+  })}`;
+}
+
+function formatFeeStatusLabel(feeStatus) {
+  if (!feeStatus) return '';
+  const map = {
+    HELD: 'Held',
+    RELEASED: 'Released',
+    REFUNDED: 'Refunded',
+    DISPUTED: 'Disputed'
+  };
+  return map[String(feeStatus).toUpperCase()] || String(feeStatus);
+}
+
+function getFeeStatusClass(feeStatus) {
+  const norm = String(feeStatus || '').toUpperCase();
+  if (norm === 'HELD') return 'escrow-funded';
+  if (norm === 'RELEASED') return 'delivered';
+  if (norm === 'REFUNDED') return 'cancelled';
+  if (norm === 'DISPUTED') return 'disputed';
+  return 'active';
 }
 
 function initHeaderProfile() {
@@ -346,23 +416,7 @@ function renderBuyerOrdersTable(orders) {
     const deliveredDate = formatShortTimestamp(order.delivered_at);
 
     const tr = document.createElement('tr');
-
-    let actionsHtml = '<span class="cell-price-na">—</span>';
-    if (status === 'Escrow_Funded') {
-      actionsHtml = `
-        <div class="action-group">
-          <button type="button" class="btn-order-action cancel" onclick="handleBuyerCancelOrder(${orderId}, '${escapeHtml(orderNumber)}')">Cancel</button>
-          <button type="button" class="btn-order-action dispute" onclick="handleBuyerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>
-        </div>
-      `;
-    } else if (status === 'Delivered') {
-      actionsHtml = `
-        <div class="action-group">
-          <button type="button" class="btn-order-action confirm" onclick="handleBuyerConfirmDelivery(${orderId}, '${escapeHtml(orderNumber)}')">Confirm</button>
-          <button type="button" class="btn-order-action dispute" onclick="handleBuyerDisputeOrder(${orderId}, '${escapeHtml(orderNumber)}')">Dispute</button>
-        </div>
-      `;
-    }
+    const canRaiseFee = status === 'Escrow_Funded' && (deliveryStatus === null || deliveryStatus === undefined);
 
     tr.innerHTML = `
       <td class="cell-id mono">${escapeHtml(orderNumber)}</td>
@@ -388,8 +442,92 @@ function renderBuyerOrdersTable(orders) {
         <span class="status ${getBuyerOrderStatusClass(status)}">${escapeHtml(status)}</span>
       </td>
       <td class="cell-date mono">${escapeHtml(dateStr)}</td>
-      <td class="cell-actions">${actionsHtml}</td>
+      <td class="cell-actions"></td>
     `;
+
+    // Delivery Fee display inside Total (PKR) cell using textContent only
+    const totalCell = tr.children[5];
+    if (totalCell) {
+      const feeLine = document.createElement('div');
+      feeLine.className = 'cell-batch';
+      feeLine.style.marginTop = '4px';
+      feeLine.style.fontWeight = '400';
+
+      if (order.delivery_fee_pkr !== null && order.delivery_fee_pkr !== undefined) {
+        feeLine.textContent = `Fee: ${formatFeeRs(order.delivery_fee_pkr)}`;
+        if (order.fee_status) {
+          feeLine.appendChild(document.createTextNode(' '));
+          const feeBadge = document.createElement('span');
+          feeBadge.className = `status ${getFeeStatusClass(order.fee_status)}`;
+          feeBadge.textContent = formatFeeStatusLabel(order.fee_status);
+          feeLine.appendChild(feeBadge);
+        }
+      } else {
+        const naSpan = document.createElement('span');
+        naSpan.className = 'cell-price-na';
+        naSpan.textContent = 'No fee posted';
+        feeLine.appendChild(naSpan);
+      }
+      totalCell.appendChild(feeLine);
+    }
+
+    // Actions cell (including Raise Fee ONLY when Escrow_Funded && delivery_status === null)
+    const actionCell = tr.children[10];
+    if (actionCell) {
+      if (status === 'Escrow_Funded') {
+        const group = document.createElement('div');
+        group.className = 'action-group';
+
+        if (canRaiseFee) {
+          const raiseBtn = document.createElement('button');
+          raiseBtn.type = 'button';
+          raiseBtn.className = 'btn-order-action';
+          raiseBtn.textContent = 'Raise Fee';
+          raiseBtn.addEventListener('click', () => handleBuyerRaiseDeliveryFee(order));
+          group.appendChild(raiseBtn);
+        }
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn-order-action cancel';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', () => window.handleBuyerCancelOrder(orderId, orderNumber));
+        group.appendChild(cancelBtn);
+
+        const disputeBtn = document.createElement('button');
+        disputeBtn.type = 'button';
+        disputeBtn.className = 'btn-order-action dispute';
+        disputeBtn.textContent = 'Dispute';
+        disputeBtn.addEventListener('click', () => window.handleBuyerDisputeOrder(orderId, orderNumber));
+        group.appendChild(disputeBtn);
+
+        actionCell.appendChild(group);
+      } else if (status === 'Delivered') {
+        const group = document.createElement('div');
+        group.className = 'action-group';
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'btn-order-action confirm';
+        confirmBtn.textContent = 'Confirm';
+        confirmBtn.addEventListener('click', () => window.handleBuyerConfirmDelivery(orderId, orderNumber));
+        group.appendChild(confirmBtn);
+
+        const disputeBtn = document.createElement('button');
+        disputeBtn.type = 'button';
+        disputeBtn.className = 'btn-order-action dispute';
+        disputeBtn.textContent = 'Dispute';
+        disputeBtn.addEventListener('click', () => window.handleBuyerDisputeOrder(orderId, orderNumber));
+        group.appendChild(disputeBtn);
+
+        actionCell.appendChild(group);
+      } else {
+        const na = document.createElement('span');
+        na.className = 'cell-price-na';
+        na.textContent = '—';
+        actionCell.appendChild(na);
+      }
+    }
 
     // Task 2.4: Additive delivery metadata, timestamps & hidden temperature-breach badge
     const statusCell = tr.children[8];
@@ -464,10 +602,14 @@ window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
     : '';
 
   const modalSeq = ++activeConfirmModalSeq;
+  const hasFee = matchedOrder && matchedOrder.delivery_fee_pkr !== null && matchedOrder.delivery_fee_pkr !== undefined;
+  const confirmMessage = hasFee
+    ? `Confirm delivery of order ${orderNumber}?\nConfirming releases the crop amount to the farmer and the delivery fee (${formatFeeRs(matchedOrder.delivery_fee_pkr)}) to the transporter.`
+    : `Confirm delivery of order ${orderNumber}? Escrow funds will be released to the farmer.`;
 
   openBuyerOrderActionModal({
     title: 'Confirm Delivery & Release Escrow',
-    message: `Confirm delivery of order ${orderNumber}? Escrow funds will be released to the farmer.`,
+    message: confirmMessage,
     warningMessage: initialWarning,
     confirmLabel: 'Confirm',
     confirmClass: 'btn small',
@@ -526,12 +668,16 @@ window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
 function closeBuyerOrderActionModal() {
   if (!orderActionModal) return;
   activeConfirmModalSeq += 1;
+  activeModalSeq += 1;
   orderActionModal.classList.add('hidden');
   const alertEl = document.getElementById('orderActionModalAlert');
   if (alertEl) {
     alertEl.textContent = '';
     alertEl.classList.add('hidden');
   }
+  if (raiseFeeWrap) raiseFeeWrap.classList.add('hidden');
+  if (raiseFeeInfoText) raiseFeeInfoText.textContent = '';
+  if (raiseFeeInput) raiseFeeInput.value = '';
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = 'Confirm';
@@ -541,10 +687,12 @@ function closeBuyerOrderActionModal() {
   isBuyerOrderActionSubmitting = false;
 }
 
-function openBuyerOrderActionModal({ title, message, warningMessage = '', confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+function openBuyerOrderActionModal({ title, message, warningMessage = '', showRaiseFee = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
   if (!orderActionModal) return;
+  activeModalSeq += 1;
   pendingBuyerOrderActionHandler = onAction;
   isBuyerOrderActionSubmitting = false;
+  activeModalConfirmLabel = confirmLabel;
 
   if (orderActionModalTitle) orderActionModalTitle.textContent = title;
   if (orderActionModalMessage) orderActionModalMessage.textContent = message;
@@ -560,6 +708,14 @@ function openBuyerOrderActionModal({ title, message, warningMessage = '', confir
     }
   }
 
+  ensureRaiseFeeModalControls();
+  if (raiseFeeWrap) {
+    raiseFeeWrap.classList.toggle('hidden', !showRaiseFee);
+  }
+  if (!showRaiseFee && raiseFeeInput) {
+    raiseFeeInput.value = '';
+  }
+
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = confirmLabel;
@@ -567,7 +723,9 @@ function openBuyerOrderActionModal({ title, message, warningMessage = '', confir
   }
 
   orderActionModal.classList.remove('hidden');
-  if (confirmOrderActionBtn) {
+  if (showRaiseFee && raiseFeeInput) {
+    raiseFeeInput.focus();
+  } else if (confirmOrderActionBtn) {
     confirmOrderActionBtn.focus();
   }
 }
@@ -582,10 +740,137 @@ async function submitBuyerOrderActionModal() {
     confirmOrderActionBtn.textContent = 'Processing...';
   }
 
+  let shouldClose = true;
   try {
-    await handler();
+    const result = await handler();
+    if (result === false) {
+      shouldClose = false;
+    }
   } finally {
-    closeBuyerOrderActionModal();
+    isBuyerOrderActionSubmitting = false;
+    if (shouldClose) {
+      closeBuyerOrderActionModal();
+    } else if (confirmOrderActionBtn) {
+      confirmOrderActionBtn.disabled = false;
+      confirmOrderActionBtn.textContent = activeModalConfirmLabel;
+    }
+  }
+}
+
+async function handleBuyerRaiseDeliveryFee(order) {
+  const orderId = order.order_id || order.id;
+  const orderNumber = order.order_number || `ORD-${orderId}`;
+  const hasFee = order.delivery_fee_pkr !== null && order.delivery_fee_pkr !== undefined;
+  const currentFeeLabel = hasFee ? formatFeeRs(order.delivery_fee_pkr) : 'No fee posted';
+
+  openBuyerOrderActionModal({
+    title: 'Raise Delivery Fee',
+    message: `Set a higher transporter delivery fee for order ${orderNumber} before a transporter claims it.`,
+    showRaiseFee: true,
+    confirmLabel: 'Update Fee',
+    confirmClass: 'btn small',
+    onAction: async () => {
+      const alertEl = ensureOrderActionModalAlert();
+      const feeRaw = raiseFeeInput ? raiseFeeInput.value.trim() : '';
+      const feeVal = Number(feeRaw);
+
+      if (feeRaw === '' || !Number.isFinite(feeVal) || feeVal <= 0) {
+        if (alertEl) {
+          alertEl.textContent = 'Delivery fee must be a valid amount.';
+          alertEl.classList.remove('hidden');
+        }
+        if (raiseFeeInput) raiseFeeInput.focus();
+        return false;
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/delivery-fee`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ delivery_fee_pkr: feeVal })
+        });
+        const resData = await resp.json().catch(() => null);
+
+        if (resp.ok && resData && resData.success && resData.data) {
+          const updated = resData.data;
+          if (updated.remaining_wallet_balance_pkr !== undefined) {
+            if (currentUser) {
+              currentUser.wallet_balance_pkr = updated.remaining_wallet_balance_pkr;
+              sessionStorage.setItem('agrigrid_user', JSON.stringify(currentUser));
+            }
+            if (headerWalletBalance) {
+              headerWalletBalance.textContent = formatTotalRs(updated.remaining_wallet_balance_pkr);
+            }
+          }
+          showToast(`Delivery fee updated to ${formatFeeRs(updated.delivery_fee_pkr)}.`, 'success');
+          fetchBuyerOrders(currentBuyerOrdersPage);
+          return true;
+        }
+
+        const errMsg = resData?.error || resData?.message || 'Failed to update delivery fee.';
+        if (alertEl) {
+          alertEl.textContent = errMsg;
+          alertEl.classList.remove('hidden');
+        }
+        showToast(errMsg, 'error');
+        return false;
+      } catch (err) {
+        console.error('Raise delivery fee error:', err);
+        const netMsg = 'Network error while updating delivery fee.';
+        if (alertEl) {
+          alertEl.textContent = netMsg;
+          alertEl.classList.remove('hidden');
+        }
+        showToast(netMsg, 'error');
+        return false;
+      }
+    }
+  });
+
+  const openedSeq = activeModalSeq;
+  if (raiseFeeInfoText) {
+    raiseFeeInfoText.textContent = `Current fee: ${currentFeeLabel} · Minimum for this delivery: Loading…`;
+  }
+  if (raiseFeeInput) {
+    raiseFeeInput.value = '';
+  }
+
+  if (order.listing_id) {
+    try {
+      const qResp = await fetch(`${API_BASE_URL}/orders/delivery-fee-quote`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ listing_id: Number(order.listing_id) })
+      });
+      const qData = await qResp.json().catch(() => null);
+      if (openedSeq !== activeModalSeq || !orderActionModal || orderActionModal.classList.contains('hidden')) return;
+
+      if (qResp.ok && qData && qData.success && qData.data) {
+        const q = qData.data;
+        const floorText = formatTotalRs(q.floor_fee_pkr);
+        const basisNote = (q.floor_basis === 'distance' && q.distance_km !== null && q.distance_km !== undefined)
+          ? `${floorText} (${q.distance_km} km)`
+          : `${floorText} (flat minimum — no warehouse location on file)`;
+
+        if (raiseFeeInfoText) {
+          raiseFeeInfoText.textContent = `Current fee: ${currentFeeLabel} · Minimum for this delivery: ${basisNote}`;
+        }
+        if (raiseFeeInput) {
+          raiseFeeInput.min = String(q.floor_fee_pkr);
+          if (!hasFee && !raiseFeeInput.value) {
+            raiseFeeInput.value = String(q.floor_fee_pkr);
+          }
+        }
+      } else if (raiseFeeInfoText) {
+        raiseFeeInfoText.textContent = `Current fee: ${currentFeeLabel}`;
+      }
+    } catch (e) {
+      if (openedSeq === activeModalSeq && raiseFeeInfoText) {
+        raiseFeeInfoText.textContent = `Current fee: ${currentFeeLabel}`;
+      }
+    }
+  } else if (raiseFeeInfoText) {
+    raiseFeeInfoText.textContent = `Current fee: ${currentFeeLabel}`;
   }
 }
 
@@ -603,7 +888,7 @@ window.handleBuyerCancelOrder = function(orderId, orderNumber) {
         });
         const resData = await resp.json().catch(() => null);
         if (resp.ok && resData && resData.success) {
-          const refunded = resData.data?.refunded_amount_pkr || 0;
+          const refunded = (resData.data?.refunded_amount_pkr || 0) + (resData.data?.delivery_fee_pkr || 0);
           if (currentUser) {
             currentUser.wallet_balance_pkr = (currentUser.wallet_balance_pkr || 0) + refunded;
             sessionStorage.setItem('agrigrid_user', JSON.stringify(currentUser));

@@ -47,6 +47,7 @@ function getAuthHeaders() {
 const headerTransporterName = document.getElementById('headerTransporterName');
 const headerRoleBadge = document.getElementById('headerRoleBadge');
 const headerUsername = document.getElementById('headerUsername');
+const transporterWalletBalance = document.getElementById('transporterWalletBalance');
 const userAvatar = document.getElementById('userAvatar');
 const logoutBtn = document.getElementById('logoutBtn');
 const toastContainer = document.getElementById('toastContainer');
@@ -127,6 +128,36 @@ function createTextElement(tag, className, text) {
   if (className) el.className = className;
   if (text !== undefined && text !== null) el.textContent = String(text);
   return el;
+}
+
+function formatFeeRs(val) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num)) return 'No fee posted';
+  const hasFraction = Math.abs(num - Math.round(num)) >= 0.005;
+  return `Rs ${num.toLocaleString('en-US', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0
+  })}`;
+}
+
+function formatFeeStatusLabel(feeStatus) {
+  if (!feeStatus) return '';
+  const map = {
+    HELD: 'Held',
+    RELEASED: 'Released',
+    REFUNDED: 'Refunded',
+    DISPUTED: 'Disputed'
+  };
+  return map[String(feeStatus).toUpperCase()] || String(feeStatus);
+}
+
+function getFeeStatusClass(feeStatus) {
+  const norm = String(feeStatus || '').toUpperCase();
+  if (norm === 'HELD') return 'escrow-funded';
+  if (norm === 'RELEASED') return 'delivered';
+  if (norm === 'REFUNDED') return 'cancelled';
+  if (norm === 'DISPUTED') return 'disputed';
+  return 'active';
 }
 
 function showToast(message, type = 'info') {
@@ -263,6 +294,33 @@ function initProfileHeader() {
   if (headerRoleBadge) headerRoleBadge.textContent = 'Transporter';
   if (headerUsername) headerUsername.textContent = currentUser.email || 'Logistics Fleet';
   if (userAvatar) userAvatar.textContent = username.charAt(0).toUpperCase();
+}
+
+async function fetchTransporterWallet() {
+  if (!transporterWalletBalance) return;
+  try {
+    const resp = await fetch(`${API_BASE_URL}/transporter/wallet`, {
+      method: 'GET',
+      headers: getAuthHeaders()
+    });
+    if (handleAuthFailure(resp.status)) return;
+    if (!resp.ok) {
+      transporterWalletBalance.textContent = 'Rs —';
+      return;
+    }
+    const resData = await resp.json().catch(() => null);
+    if (resData && resData.success && resData.data && typeof resData.data.balance_pkr === 'number') {
+      const formatted = Number(resData.data.balance_pkr).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+      transporterWalletBalance.textContent = `Rs ${formatted}`;
+    } else {
+      transporterWalletBalance.textContent = 'Rs —';
+    }
+  } catch (err) {
+    transporterWalletBalance.textContent = 'Rs —';
+  }
 }
 
 // =========================================================================
@@ -437,6 +495,21 @@ function renderDeliveriesTable(deliveries) {
     tempCell.appendChild(tempWrap);
     tr.appendChild(tempCell);
 
+    const feeCell = document.createElement('td');
+    if (del.delivery_fee_pkr !== null && del.delivery_fee_pkr !== undefined) {
+      const feeAmt = createTextElement('div', 'cell-price', formatFeeRs(del.delivery_fee_pkr));
+      feeAmt.style.fontWeight = '700';
+      feeCell.appendChild(feeAmt);
+      if (del.fee_status) {
+        const feeBadge = createTextElement('span', `status ${getFeeStatusClass(del.fee_status)}`, formatFeeStatusLabel(del.fee_status));
+        feeBadge.style.marginTop = '4px';
+        feeCell.appendChild(feeBadge);
+      }
+    } else {
+      feeCell.appendChild(createTextElement('span', 'cell-price-na', 'No fee posted'));
+    }
+    tr.appendChild(feeCell);
+
     const actionCell = createTextElement('td', 'cell-actions');
     const actionGroup = createTextElement('div', 'action-group');
 
@@ -467,7 +540,7 @@ function renderDeliveriesTable(deliveries) {
     detailTr.dataset.detailRow = 'true';
     detailTr.dataset.orderId = String(orderId);
     const detailTd = document.createElement('td');
-    detailTd.colSpan = 8;
+    detailTd.colSpan = 9;
     detailTr.appendChild(detailTd);
 
     detailBtn.addEventListener('click', () => toggleDeliveryDetail(del, detailTr, detailTd, detailBtn));
@@ -894,7 +967,10 @@ function renderDeliveryDetailPanel(container, detail, tempData) {
 // 7. ORCHESTRATION & EVENT WIRING
 // =========================================================================
 async function refreshAllData() {
-  await fetchAssignedDeliveries(deliveriesPage);
+  await Promise.all([
+    fetchTransporterWallet(),
+    fetchAssignedDeliveries(deliveriesPage)
+  ]);
 }
 
 document.addEventListener('DOMContentLoaded', () => {

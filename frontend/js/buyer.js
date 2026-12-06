@@ -91,18 +91,25 @@ const checkoutForm = document.getElementById('checkoutForm');
 const checkoutLockedQuantity = document.getElementById('checkoutLockedQuantity');
 const checkoutDestination = document.getElementById('checkoutDestination');
 const checkoutMaxTemp = document.getElementById('checkoutMaxTemp');
+const checkoutDeliveryFee = document.getElementById('checkoutDeliveryFee');
+const checkoutFeeFloor = document.getElementById('checkoutFeeFloor');
 const checkoutTotalCommitment = document.getElementById('checkoutTotalCommitment');
+const checkoutDeliveryFeeDisplay = document.getElementById('checkoutDeliveryFeeDisplay');
+const checkoutCombinedTotal = document.getElementById('checkoutCombinedTotal');
 const checkoutSubmitBtn = document.getElementById('checkoutSubmitBtn');
 const checkoutSubmitBtnText = document.getElementById('checkoutSubmitBtnText');
 const checkoutSpinner = document.getElementById('checkoutSpinner');
 const checkoutSuccessState = document.getElementById('checkoutSuccessState');
 const successOrderNumber = document.getElementById('successOrderNumber');
 const successOrderTotal = document.getElementById('successOrderTotal');
+const successDeliveryFee = document.getElementById('successDeliveryFee');
 const successRemainingBalance = document.getElementById('successRemainingBalance');
 const closeSuccessModalBtn = document.getElementById('closeSuccessModalBtn');
 
 // State
 let currentDetailListing = null;
+let currentDeliveryQuote = null;
+let activeQuoteSeq = 0;
 let currentListings = [];
 let currentPage = 1;
 const pageSize = 12;
@@ -457,21 +464,29 @@ window.openListingDetail = async function(listingId) {
         if (checkoutLockedQuantity) {
           checkoutLockedQuantity.value = `${Math.round(item.quantity_kg || 0).toLocaleString('en-US')} kg`;
         }
-        if (checkoutTotalCommitment) {
-          checkoutTotalCommitment.textContent = formatTotalRs(item.total_price_pkr);
-        }
         if (checkoutDestination && !checkoutDestination.value) {
           checkoutDestination.value = (currentUser && (currentUser.warehouse_address || currentUser.company_name)) || '';
         }
         if (checkoutMaxTemp && !checkoutMaxTemp.value) {
           checkoutMaxTemp.value = '6.0';
         }
+        currentDeliveryQuote = null;
+        if (checkoutDeliveryFee) {
+          checkoutDeliveryFee.value = '';
+          checkoutDeliveryFee.min = '1';
+        }
+        if (checkoutFeeFloor) {
+          checkoutFeeFloor.textContent = 'Loading minimum delivery fee…';
+        }
+        updateCheckoutCommitmentBreakdown();
         if (checkoutAlert) {
           checkoutAlert.classList.add('hidden');
           checkoutAlert.innerHTML = '';
         }
         if (checkoutSuccessState) checkoutSuccessState.classList.add('hidden');
         if (checkoutForm) checkoutForm.classList.remove('hidden');
+
+        loadCheckoutDeliveryQuote(item.listing_id || item.id);
       }
     }
 
@@ -507,9 +522,80 @@ if (listingDetailModal) {
   });
 }
 
+function updateCheckoutCommitmentBreakdown() {
+  const cropTotal = currentDetailListing ? (parseFloat(currentDetailListing.total_price_pkr) || 0) : 0;
+  if (checkoutTotalCommitment) {
+    checkoutTotalCommitment.textContent = formatTotalRs(cropTotal);
+  }
+
+  const feeRaw = checkoutDeliveryFee ? checkoutDeliveryFee.value.trim() : '';
+  const feeVal = parseFloat(feeRaw);
+  const hasFee = feeRaw !== '' && Number.isFinite(feeVal) && feeVal >= 0;
+
+  if (checkoutDeliveryFeeDisplay) {
+    checkoutDeliveryFeeDisplay.textContent = hasFee ? formatTotalRs(feeVal) : 'Rs —';
+  }
+  if (checkoutCombinedTotal) {
+    checkoutCombinedTotal.textContent = formatTotalRs(cropTotal + (hasFee ? feeVal : 0));
+  }
+}
+
+async function loadCheckoutDeliveryQuote(listingId) {
+  const seq = ++activeQuoteSeq;
+  try {
+    const resp = await fetch(`${API_BASE_URL}/orders/delivery-fee-quote`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ listing_id: Number(listingId) })
+    });
+    if (seq !== activeQuoteSeq) return;
+
+    if (resp.status === 401) {
+      showCheckoutAlert('Session expired. Please log in again.', 'error');
+      return;
+    }
+
+    const resData = await resp.json().catch(() => null);
+    if (resp.ok && resData && resData.success && resData.data) {
+      const q = resData.data;
+      currentDeliveryQuote = q;
+      const floorText = formatTotalRs(q.floor_fee_pkr);
+
+      if (checkoutFeeFloor) {
+        if (q.floor_basis === 'distance' && q.distance_km !== null && q.distance_km !== undefined) {
+          checkoutFeeFloor.textContent = `Minimum for this delivery: ${floorText} (${q.distance_km} km)`;
+        } else {
+          checkoutFeeFloor.textContent = `Minimum for this delivery: ${floorText} (flat minimum — no warehouse location on file)`;
+        }
+      }
+
+      if (checkoutDeliveryFee) {
+        checkoutDeliveryFee.min = String(q.floor_fee_pkr);
+        checkoutDeliveryFee.value = String(q.floor_fee_pkr);
+      }
+      updateCheckoutCommitmentBreakdown();
+    } else {
+      currentDeliveryQuote = null;
+      if (checkoutFeeFloor) {
+        checkoutFeeFloor.textContent = resData?.error || 'Unable to load minimum delivery fee quote.';
+      }
+    }
+  } catch (err) {
+    if (seq !== activeQuoteSeq) return;
+    currentDeliveryQuote = null;
+    if (checkoutFeeFloor) {
+      checkoutFeeFloor.textContent = 'Network error loading delivery fee quote.';
+    }
+  }
+}
+
 // =========================================================================
 // 5. CHECKOUT CONTROLLER (Contracts Endpoint 5)
 // =========================================================================
+if (checkoutDeliveryFee) {
+  checkoutDeliveryFee.addEventListener('input', updateCheckoutCommitmentBreakdown);
+}
+
 if (checkoutForm) {
   checkoutForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -523,6 +609,8 @@ if (checkoutForm) {
     const destination = checkoutDestination ? checkoutDestination.value.trim() : '';
     const tempRaw = checkoutMaxTemp ? checkoutMaxTemp.value.trim() : '';
     const tempVal = parseFloat(tempRaw);
+    const feeRaw = checkoutDeliveryFee ? checkoutDeliveryFee.value.trim() : '';
+    const feeVal = Number(feeRaw);
 
     if (!destination || tempRaw === '' || isNaN(tempVal)) {
       showCheckoutAlert('All checkout fields are required.', 'error');
@@ -539,6 +627,21 @@ if (checkoutForm) {
       return;
     }
 
+    if (!currentDeliveryQuote || currentDeliveryQuote.floor_fee_pkr === null || currentDeliveryQuote.floor_fee_pkr === undefined) {
+      showCheckoutAlert('Delivery fee quote has not loaded yet. Please try reopening listing details.', 'error');
+      return;
+    }
+
+    if (feeRaw === '' || !Number.isFinite(feeVal) || feeVal <= 0) {
+      showCheckoutAlert('Delivery fee must be a valid amount.', 'error');
+      return;
+    }
+
+    if (feeVal < Number(currentDeliveryQuote.floor_fee_pkr)) {
+      showCheckoutAlert(`Delivery fee is below the minimum (${formatTotalRs(currentDeliveryQuote.floor_fee_pkr)}).`, 'error');
+      return;
+    }
+
     setCheckoutBtnLoading(true);
 
     try {
@@ -546,7 +649,8 @@ if (checkoutForm) {
         listing_id: currentDetailListing.listing_id || currentDetailListing.id,
         ordered_quantity_kg: parseFloat(currentDetailListing.quantity_kg),
         destination_warehouse: destination,
-        max_temperature_celsius: tempVal
+        max_temperature_celsius: tempVal,
+        delivery_fee_pkr: feeVal
       };
 
       const response = await fetch(`${API_BASE_URL}/orders`, {
@@ -574,6 +678,11 @@ if (checkoutForm) {
         if (checkoutForm) checkoutForm.classList.add('hidden');
         if (successOrderNumber) successOrderNumber.textContent = order.order_number || `ORD-${order.order_id}`;
         if (successOrderTotal) successOrderTotal.textContent = formatTotalRs(order.total_amount_pkr);
+        if (successDeliveryFee) {
+          successDeliveryFee.textContent = order.delivery_fee_pkr !== null && order.delivery_fee_pkr !== undefined
+            ? formatTotalRs(order.delivery_fee_pkr)
+            : 'No fee posted';
+        }
         if (successRemainingBalance) successRemainingBalance.textContent = formatTotalRs(remainingPkr);
         if (checkoutSuccessState) checkoutSuccessState.classList.remove('hidden');
 

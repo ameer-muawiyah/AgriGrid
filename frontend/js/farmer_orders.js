@@ -118,6 +118,36 @@ function formatPriceRs(val) {
   return `Rs ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function formatFeeRs(val) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num)) return 'No fee posted';
+  const hasFraction = Math.abs(num - Math.round(num)) >= 0.005;
+  return `Rs ${num.toLocaleString('en-US', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0
+  })}`;
+}
+
+function formatFeeStatusLabel(feeStatus) {
+  if (!feeStatus) return '';
+  const map = {
+    HELD: 'Held',
+    RELEASED: 'Released',
+    REFUNDED: 'Refunded',
+    DISPUTED: 'Disputed'
+  };
+  return map[String(feeStatus).toUpperCase()] || String(feeStatus);
+}
+
+function getFeeStatusClass(feeStatus) {
+  const norm = String(feeStatus || '').toUpperCase();
+  if (norm === 'HELD') return 'escrow-funded';
+  if (norm === 'RELEASED') return 'delivered';
+  if (norm === 'REFUNDED') return 'cancelled';
+  if (norm === 'DISPUTED') return 'disputed';
+  return 'active';
+}
+
 function showToast(message, type = 'info') {
   if (!toastContainer) return;
 
@@ -425,6 +455,32 @@ function renderFarmerOrdersTable(orders) {
       <td class="cell-date mono">${escapeHtml(createdDate)}</td>
       <td class="cell-actions">${actionsHtml}</td>
     `;
+
+    // Increment 4 Phase 3: Delivery fee display inside Total (PKR) cell using textContent only
+    const totalCell = tr.children[5];
+    if (totalCell) {
+      const feeLine = document.createElement('div');
+      feeLine.className = 'cell-batch';
+      feeLine.style.marginTop = '4px';
+      feeLine.style.fontWeight = '400';
+
+      if (order.delivery_fee_pkr !== null && order.delivery_fee_pkr !== undefined) {
+        feeLine.textContent = `Fee: ${formatFeeRs(order.delivery_fee_pkr)}`;
+        if (order.fee_status) {
+          feeLine.appendChild(document.createTextNode(' '));
+          const feeBadge = document.createElement('span');
+          feeBadge.className = `status ${getFeeStatusClass(order.fee_status)}`;
+          feeBadge.textContent = formatFeeStatusLabel(order.fee_status);
+          feeLine.appendChild(feeBadge);
+        }
+      } else {
+        const naSpan = document.createElement('span');
+        naSpan.className = 'cell-price-na';
+        naSpan.textContent = 'No fee posted';
+        feeLine.appendChild(naSpan);
+      }
+      totalCell.appendChild(feeLine);
+    }
 
     // Task 2.4: Additive delivery metadata, timestamps & hidden temperature-breach badge
     const statusCell = tr.children[8];

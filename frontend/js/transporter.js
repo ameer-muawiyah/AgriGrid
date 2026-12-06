@@ -48,6 +48,7 @@ function getAuthHeaders() {
 const headerTransporterName = document.getElementById('headerTransporterName');
 const headerRoleBadge = document.getElementById('headerRoleBadge');
 const headerUsername = document.getElementById('headerUsername');
+const transporterWalletBalance = document.getElementById('transporterWalletBalance');
 const userAvatar = document.getElementById('userAvatar');
 const logoutBtn = document.getElementById('logoutBtn');
 const refreshConsoleBtn = document.getElementById('refreshConsoleBtn');
@@ -114,6 +115,16 @@ function createTextElement(tag, className, text) {
   if (className) el.className = className;
   if (text !== undefined && text !== null) el.textContent = String(text);
   return el;
+}
+
+function formatFeeRs(val) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num)) return 'No fee posted';
+  const hasFraction = Math.abs(num - Math.round(num)) >= 0.005;
+  return `Rs ${num.toLocaleString('en-US', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0
+  })}`;
 }
 
 function showToast(message, type = 'info') {
@@ -225,6 +236,33 @@ function initProfileHeader() {
   if (headerRoleBadge) headerRoleBadge.textContent = 'Transporter';
   if (headerUsername) headerUsername.textContent = currentUser.email || 'Logistics Fleet';
   if (userAvatar) userAvatar.textContent = username.charAt(0).toUpperCase();
+}
+
+async function fetchTransporterWallet() {
+  if (!transporterWalletBalance) return;
+  try {
+    const resp = await fetch(`${API_BASE_URL}/transporter/wallet`, {
+      method: 'GET',
+      headers: getAuthHeaders()
+    });
+    if (handleAuthFailure(resp.status)) return;
+    if (!resp.ok) {
+      transporterWalletBalance.textContent = 'Rs —';
+      return;
+    }
+    const resData = await resp.json().catch(() => null);
+    if (resData && resData.success && resData.data && typeof resData.data.balance_pkr === 'number') {
+      const formatted = Number(resData.data.balance_pkr).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+      transporterWalletBalance.textContent = `Rs ${formatted}`;
+    } else {
+      transporterWalletBalance.textContent = 'Rs —';
+    }
+  } catch (err) {
+    transporterWalletBalance.textContent = 'Rs —';
+  }
 }
 
 function renderVerificationBanner(verificationStatus, rejectionReason) {
@@ -408,6 +446,14 @@ function renderOpenJobsTable(jobs) {
 
     tr.appendChild(createTextElement('td', 'crop-name', job.farmer_name || 'Farmer'));
 
+    if (job.delivery_fee_pkr !== null && job.delivery_fee_pkr !== undefined) {
+      const feeCell = createTextElement('td', 'cell-price', formatFeeRs(job.delivery_fee_pkr));
+      feeCell.style.fontWeight = '700';
+      tr.appendChild(feeCell);
+    } else {
+      tr.appendChild(createTextElement('td', 'cell-price-na', 'No fee posted'));
+    }
+
     const actionCell = createTextElement('td', 'cell-actions');
     const actionGroup = createTextElement('div', 'action-group');
     const claimBtn = createTextElement('button', 'btn-order-action confirm', 'Claim Job');
@@ -471,6 +517,7 @@ function handleClaimJob(job) {
 // =========================================================================
 async function refreshAllData() {
   await Promise.all([
+    fetchTransporterWallet(),
     fetchDashboardSummary(),
     fetchOpenJobs(openJobsPage)
   ]);

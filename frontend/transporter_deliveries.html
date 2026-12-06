@@ -63,6 +63,12 @@
 
       <!-- Header Identity & Session Controls -->
       <div class="header-right">
+        <!-- Transporter Wallet Balance Chip -->
+        <div class="wallet-pill" id="transporterWalletPill" title="Transporter Settlement Wallet Balance">
+          <span class="wallet-lbl">Wallet</span>
+          <span class="wallet-val" id="transporterWalletBalance">Rs —</span>
+        </div>
+
         <div class="header-identity">
           <div class="header-farm-name" id="headerTransporterName">Loading…</div>
           <div class="header-farm-location" id="headerRoleRow">
@@ -129,6 +135,7 @@
                 <th scope="col">Picked Up</th>
                 <th scope="col">Delivered</th>
                 <th scope="col">Cold-Chain Reading</th>
+                <th scope="col">Delivery Fee</th>
                 <th scope="col" class="cell-actions" style="text-align: right; padding-right: 16px;">Actions</th>
               </tr>
             </thead>
