@@ -185,8 +185,8 @@ Executed on `2026-12-06` against a live Flask instance (`create_app()` on `http:
 **Scrum Master:**  
 Name: Ameer Muawiyah  
 Role: Scrum Master  
-Signature: ________________________  
-Date: ________________________
+Signature: `[Signed & Approved: Ameer Muawiyah — 2026-12-06]`  
+Date: 2026-12-06
 
 **QA & DevOps Lead:**  
 Name: Muhammad Hashir  

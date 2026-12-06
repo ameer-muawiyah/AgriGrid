@@ -179,5 +179,5 @@ Signature: ________________________
 
 **Lead Reviewer & Scrum Master:**  
 Name: Ameer Muawiyah (Scrum Master & Lead Data Architect)  
-Date: ________________________  
-Signature: ________________________
+Date: 2026-12-06  
+Signature: `[Signed & Approved: Ameer Muawiyah — 2026-12-06]`
