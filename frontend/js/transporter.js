@@ -469,9 +469,13 @@ function renderOpenJobsTable(jobs) {
 
 function updateOpenJobsPagination() {
   if (openJobsPaginationInfo) {
-    const start = openJobsTotal === 0 ? 0 : (openJobsPage - 1) * openJobsLimit + 1;
-    const end = Math.min(openJobsPage * openJobsLimit, openJobsTotal);
-    openJobsPaginationInfo.textContent = `Showing ${start} to ${end} of ${openJobsTotal} jobs`;
+    if (openJobsTotal === 0) {
+      openJobsPaginationInfo.textContent = 'No jobs to show';
+    } else {
+      const start = (openJobsPage - 1) * openJobsLimit + 1;
+      const end = Math.min(openJobsPage * openJobsLimit, openJobsTotal);
+      openJobsPaginationInfo.textContent = `Showing ${start} to ${end} of ${openJobsTotal} jobs`;
+    }
   }
   if (openJobsPageIndicator) {
     openJobsPageIndicator.textContent = `Page ${openJobsPage} of ${openJobsTotalPages}`;
@@ -525,6 +529,11 @@ async function refreshAllData() {
 
 document.addEventListener('DOMContentLoaded', () => {
   initProfileHeader();
+  if (openJobsPaginationInfo) openJobsPaginationInfo.textContent = 'No jobs to show';
+  const emptyCopy = openJobsEmpty ? openJobsEmpty.querySelector('p') : null;
+  if (emptyCopy) {
+    emptyCopy.textContent = 'Unclaimed Escrow Funded orders will appear here as buyers complete checkout.';
+  }
   refreshAllData();
 
   if (refreshConsoleBtn) {

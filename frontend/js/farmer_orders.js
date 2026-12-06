@@ -128,26 +128,6 @@ function formatFeeRs(val) {
   })}`;
 }
 
-function formatFeeStatusLabel(feeStatus) {
-  if (!feeStatus) return '';
-  const map = {
-    HELD: 'Held',
-    RELEASED: 'Released',
-    REFUNDED: 'Refunded',
-    DISPUTED: 'Disputed'
-  };
-  return map[String(feeStatus).toUpperCase()] || String(feeStatus);
-}
-
-function getFeeStatusClass(feeStatus) {
-  const norm = String(feeStatus || '').toUpperCase();
-  if (norm === 'HELD') return 'escrow-funded';
-  if (norm === 'RELEASED') return 'delivered';
-  if (norm === 'REFUNDED') return 'cancelled';
-  if (norm === 'DISPUTED') return 'disputed';
-  return 'active';
-}
-
 function showToast(message, type = 'info') {
   if (!toastContainer) return;
 
@@ -254,8 +234,21 @@ function setupEventListeners() {
   }
 
   // Farmer Inbound Order Status Filter Chips
+  const FILTER_STATUS_LABELS = {
+    '': 'All',
+    Escrow_Funded: 'Escrow Funded',
+    In_Transit: 'In Transit',
+    Delivered: 'Delivered',
+    Completed: 'Completed',
+    Cancelled: 'Cancelled',
+    Disputed: 'Disputed'
+  };
   farmerChips.forEach(chip => {
     if (chip) {
+      const val = chip.getAttribute('data-status') || '';
+      if (Object.prototype.hasOwnProperty.call(FILTER_STATUS_LABELS, val)) {
+        chip.textContent = FILTER_STATUS_LABELS[val];
+      }
       chip.addEventListener('click', () => {
         farmerChips.forEach(c => c && c.classList.remove('active'));
         chip.classList.add('active');
@@ -318,12 +311,39 @@ function getOrderStatusClass(status) {
   return 'active';
 }
 
-function getDeliveryStatusClass(deliveryStatus) {
-  if (deliveryStatus === 'Assigned') return 'escrow-funded';
-  if (deliveryStatus === 'Picked_Up') return 'in-transit';
-  if (deliveryStatus === 'Delivered') return 'delivered';
-  if (deliveryStatus === 'Cancelled') return 'cancelled';
-  return 'active';
+function getUnifiedOrderStatusDisplay(orderStatus, deliveryStatus, hasDelivery) {
+  const status = String(orderStatus || '').trim();
+  const delStatus = deliveryStatus ? String(deliveryStatus).trim() : '';
+
+  if (status === 'Completed') {
+    return { label: 'Completed', cssClass: 'completed' };
+  }
+  if (status === 'Cancelled') {
+    return { label: 'Cancelled', cssClass: 'cancelled' };
+  }
+  if (status === 'Disputed') {
+    return { label: 'Disputed', cssClass: 'disputed' };
+  }
+  if (status === 'Delivered') {
+    return { label: 'Delivered', cssClass: 'delivered' };
+  }
+  if (status === 'In_Transit') {
+    if (delStatus === 'Picked_Up') {
+      return { label: 'Picked Up', cssClass: 'in-transit' };
+    }
+    return { label: 'In Transit', cssClass: 'in-transit' };
+  }
+  if (status === 'Escrow_Funded') {
+    if (hasDelivery) {
+      return { label: 'Transporter Assigned', cssClass: 'escrow-funded' };
+    }
+    return { label: 'Awaiting Transporter', cssClass: 'escrow-funded' };
+  }
+
+  return {
+    label: status ? status.replace(/_/g, ' ') : 'Unknown',
+    cssClass: getOrderStatusClass(status)
+  };
 }
 
 function formatShortTimestamp(isoStr) {
@@ -411,14 +431,14 @@ function renderFarmerOrdersTable(orders) {
       ? `${parseFloat(order.max_temperature_celsius).toFixed(1)}°C`
       : 'Standard';
     const rawStatus = order.order_status;
-    const status = rawStatus || '—';
-    const statusClass = rawStatus ? getOrderStatusClass(rawStatus) : 'cancelled';
     const deliveryStatus = order.delivery_status || null;
-    const transporterName = order.transporter_name || '—';
+    const transporterName = order.transporter_name || null;
+    const hasDelivery = Boolean(deliveryStatus || transporterName);
+    const unifiedBadge = getUnifiedOrderStatusDisplay(rawStatus, deliveryStatus, hasDelivery);
     const isTempBreached = Boolean(order.temperature_breach);
     const createdDate = formatShortTimestamp(order.created_at);
-    const pickedUpDate = formatShortTimestamp(order.picked_up_at);
-    const deliveredDate = formatShortTimestamp(order.delivered_at);
+    const pickedUpDate = order.picked_up_at ? formatShortTimestamp(order.picked_up_at) : null;
+    const deliveredDate = order.delivered_at ? formatShortTimestamp(order.delivered_at) : null;
 
     const canCancel = (rawStatus === 'Escrow_Funded');
     const canDispute = (rawStatus === 'Delivered' || rawStatus === 'In_Transit');
@@ -449,12 +469,48 @@ function renderFarmerOrdersTable(orders) {
       </td>
       <td class="cell-price">${unitPrice}</td>
       <td class="cell-price" style="font-weight: 700;">${totalPrice}</td>
-      <td class="cell-date" style="max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(dest)}">${escapeHtml(dest)}</td>
+      <td class="cell-date"></td>
       <td class="mono cell-date">${escapeHtml(maxTemp)}</td>
-      <td><span class="status ${statusClass}">${escapeHtml(status)}</span></td>
+      <td><span class="status ${unifiedBadge.cssClass}">${escapeHtml(unifiedBadge.label)}</span></td>
       <td class="cell-date mono">${escapeHtml(createdDate)}</td>
       <td class="cell-actions">${actionsHtml}</td>
     `;
+
+    // Destination cell + optional assigned transporter name sub-line
+    const destCell = tr.children[6];
+    if (destCell) {
+      const destLine = document.createElement('div');
+      destLine.style.maxWidth = '135px';
+      destLine.style.overflow = 'hidden';
+      destLine.style.textOverflow = 'ellipsis';
+      destLine.style.whiteSpace = 'nowrap';
+      destLine.title = dest;
+      destLine.textContent = dest;
+      destCell.appendChild(destLine);
+
+      if (transporterName) {
+        const transporterLine = document.createElement('div');
+        transporterLine.className = 'cell-batch';
+        transporterLine.style.maxWidth = '135px';
+        transporterLine.style.overflow = 'hidden';
+        transporterLine.style.textOverflow = 'ellipsis';
+        transporterLine.style.whiteSpace = 'nowrap';
+        transporterLine.title = `Transporter: ${transporterName}`;
+        transporterLine.textContent = `Transporter: ${transporterName}`;
+        destCell.appendChild(transporterLine);
+      }
+    }
+
+    // Preserve breach indicator under Max Temp cell only when breached (keeps Status cell strictly 1 pill)
+    const maxTempCell = tr.children[7];
+    if (maxTempCell && isTempBreached) {
+      const breachBadge = document.createElement('span');
+      breachBadge.className = 'status disputed';
+      breachBadge.style.marginTop = '4px';
+      breachBadge.textContent = 'Temp Breach';
+      maxTempCell.appendChild(document.createElement('br'));
+      maxTempCell.appendChild(breachBadge);
+    }
 
     // Increment 4 Phase 3: Delivery fee display inside Total (PKR) cell using textContent only
     const totalCell = tr.children[5];
@@ -466,13 +522,6 @@ function renderFarmerOrdersTable(orders) {
 
       if (order.delivery_fee_pkr !== null && order.delivery_fee_pkr !== undefined) {
         feeLine.textContent = `Fee: ${formatFeeRs(order.delivery_fee_pkr)}`;
-        if (order.fee_status) {
-          feeLine.appendChild(document.createTextNode(' '));
-          const feeBadge = document.createElement('span');
-          feeBadge.className = `status ${getFeeStatusClass(order.fee_status)}`;
-          feeBadge.textContent = formatFeeStatusLabel(order.fee_status);
-          feeLine.appendChild(feeBadge);
-        }
       } else {
         const naSpan = document.createElement('span');
         naSpan.className = 'cell-price-na';
@@ -482,46 +531,21 @@ function renderFarmerOrdersTable(orders) {
       totalCell.appendChild(feeLine);
     }
 
-    // Task 2.4: Additive delivery metadata, timestamps & hidden temperature-breach badge
-    const statusCell = tr.children[8];
-    if (statusCell) {
-      const delLine = document.createElement('div');
-      delLine.className = 'cell-batch';
-      delLine.style.marginTop = '4px';
-      delLine.textContent = 'Delivery: ';
-      if (deliveryStatus) {
-        const delBadge = document.createElement('span');
-        delBadge.className = `status ${getDeliveryStatusClass(deliveryStatus)}`;
-        delBadge.textContent = deliveryStatus;
-        delLine.appendChild(delBadge);
-      } else {
-        delLine.appendChild(document.createTextNode('—'));
-      }
-      statusCell.appendChild(delLine);
-
-      const transporterLine = document.createElement('div');
-      transporterLine.className = 'cell-batch';
-      transporterLine.textContent = `Transporter: ${transporterName}`;
-      statusCell.appendChild(transporterLine);
-
-      const breachBadge = document.createElement('span');
-      breachBadge.className = `status disputed${isTempBreached ? '' : ' hidden'}`;
-      breachBadge.style.marginTop = '4px';
-      breachBadge.textContent = 'Temp Breach';
-      statusCell.appendChild(breachBadge);
-    }
-
     const timelineCell = tr.children[9];
     if (timelineCell) {
-      const pickupLine = document.createElement('div');
-      pickupLine.className = 'cell-batch mono';
-      pickupLine.textContent = `Picked up: ${pickedUpDate}`;
-      timelineCell.appendChild(pickupLine);
+      if (pickedUpDate) {
+        const pickupLine = document.createElement('div');
+        pickupLine.className = 'cell-batch mono';
+        pickupLine.textContent = `Picked up: ${pickedUpDate}`;
+        timelineCell.appendChild(pickupLine);
+      }
 
-      const deliveredLine = document.createElement('div');
-      deliveredLine.className = 'cell-batch mono';
-      deliveredLine.textContent = `Delivered: ${deliveredDate}`;
-      timelineCell.appendChild(deliveredLine);
+      if (deliveredDate) {
+        const deliveredLine = document.createElement('div');
+        deliveredLine.className = 'cell-batch mono';
+        deliveredLine.textContent = `Delivered: ${deliveredDate}`;
+        timelineCell.appendChild(deliveredLine);
+      }
     }
 
     farmerOrdersTableBody.appendChild(tr);
@@ -530,9 +554,13 @@ function renderFarmerOrdersTable(orders) {
 
 function updateFarmerOrdersPagination() {
   if (farmerOrdersPaginationInfo) {
-    const start = totalFarmerOrders === 0 ? 0 : (currentFarmerOrdersPage - 1) * farmerOrdersPageSize + 1;
-    const end = Math.min(currentFarmerOrdersPage * farmerOrdersPageSize, totalFarmerOrders);
-    farmerOrdersPaginationInfo.textContent = `Showing ${start} to ${end} of ${totalFarmerOrders} orders`;
+    if (totalFarmerOrders === 0) {
+      farmerOrdersPaginationInfo.textContent = 'No orders to show';
+    } else {
+      const start = (currentFarmerOrdersPage - 1) * farmerOrdersPageSize + 1;
+      const end = Math.min(currentFarmerOrdersPage * farmerOrdersPageSize, totalFarmerOrders);
+      farmerOrdersPaginationInfo.textContent = `Showing ${start} to ${end} of ${totalFarmerOrders} orders`;
+    }
   }
 
   if (farmerOrdersPageIndicator) {
@@ -693,6 +721,7 @@ window.handleFarmerDisputeOrder = function(orderId, orderNumber) {
 // Lifecycle Initialization
 document.addEventListener('DOMContentLoaded', () => {
   initUserProfile();
+  if (farmerOrdersPaginationInfo) farmerOrdersPaginationInfo.textContent = 'No orders to show';
   setupEventListeners();
   fetchFarmerWallet();
   loadFarmerOrders(1);

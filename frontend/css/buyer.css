@@ -28,6 +28,9 @@
 }
 
 /* ── Filter Bar Elements ── */
+.filter-sticky {
+  margin-top: 20px;
+}
 .filter-bar {
   display: flex;
   align-items: center;
@@ -37,7 +40,16 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 14px 18px;
-  margin-top: 20px;
+}
+@media (min-width: 769px) {
+  .filter-sticky {
+    position: sticky;
+    top: 78px;
+    z-index: 40;
+  }
+  .filter-bar {
+    box-shadow: var(--shadow-sm);
+  }
 }
 .filter-group {
   display: flex;

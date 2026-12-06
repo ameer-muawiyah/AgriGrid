@@ -123,6 +123,24 @@ function getDeliveryStatusClass(deliveryStatus) {
   return 'active';
 }
 
+const STATUS_DISPLAY_LABELS = {
+  '': 'All',
+  Escrow_Funded: 'Escrow Funded',
+  In_Transit: 'In Transit',
+  Picked_Up: 'Picked Up',
+  Assigned: 'Assigned',
+  Delivered: 'Delivered',
+  Completed: 'Completed',
+  Cancelled: 'Cancelled',
+  Disputed: 'Disputed'
+};
+
+function formatStatusLabel(status) {
+  if (!status) return '—';
+  const key = String(status).trim();
+  return STATUS_DISPLAY_LABELS[key] || key.replace(/_/g, ' ');
+}
+
 function createTextElement(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -419,7 +437,7 @@ function renderDeliveriesTable(deliveries) {
     tr.appendChild(destCell);
 
     const statusCell = document.createElement('td');
-    const badge = createTextElement('span', `status ${getDeliveryStatusClass(deliveryStatus)}`, deliveryStatus);
+    const badge = createTextElement('span', `status ${getDeliveryStatusClass(deliveryStatus)}`, formatStatusLabel(deliveryStatus));
     statusCell.appendChild(badge);
     const rowBreached = Boolean(del.temperature_summary && del.temperature_summary.breach);
     const breachRowBadge = createTextElement(
@@ -552,9 +570,13 @@ function renderDeliveriesTable(deliveries) {
 
 function updateDeliveriesPagination() {
   if (deliveriesPaginationInfo) {
-    const start = deliveriesTotal === 0 ? 0 : (deliveriesPage - 1) * deliveriesLimit + 1;
-    const end = Math.min(deliveriesPage * deliveriesLimit, deliveriesTotal);
-    deliveriesPaginationInfo.textContent = `Showing ${start} to ${end} of ${deliveriesTotal} deliveries`;
+    if (deliveriesTotal === 0) {
+      deliveriesPaginationInfo.textContent = 'No deliveries to show';
+    } else {
+      const start = (deliveriesPage - 1) * deliveriesLimit + 1;
+      const end = Math.min(deliveriesPage * deliveriesLimit, deliveriesTotal);
+      deliveriesPaginationInfo.textContent = `Showing ${start} to ${end} of ${deliveriesTotal} deliveries`;
+    }
   }
   if (deliveriesPageIndicator) {
     deliveriesPageIndicator.textContent = `Page ${deliveriesPage} of ${deliveriesTotalPages}`;
@@ -568,7 +590,7 @@ function handleConfirmPickup(del) {
   const orderLabel = del.order_number || `ORD-${orderId}`;
   openOrderActionModal({
     title: 'Confirm Pickup',
-    message: `Confirm pickup for ${orderLabel} (${del.crop_name || 'Crop'})? Order status will transition to In_Transit.`,
+    message: `Confirm pickup for ${orderLabel} (${del.crop_name || 'Crop'})? Order status will transition to In Transit.`,
     confirmLabel: 'Confirm Pickup',
     confirmClass: 'btn small',
     onAction: async () => {
@@ -790,7 +812,7 @@ function renderDeliveryDetailPanel(container, detail, tempData) {
   titleWrap.style.gap = '10px';
   titleWrap.style.flexWrap = 'wrap';
   titleWrap.appendChild(createTextElement('span', 'telemetry-section-title', `Delivery Manifest · ${detail.order_number || ''}`));
-  titleWrap.appendChild(createTextElement('span', `status ${getDeliveryStatusClass(detail.delivery_status)}`, detail.delivery_status || '—'));
+  titleWrap.appendChild(createTextElement('span', `status ${getDeliveryStatusClass(detail.delivery_status)}`, formatStatusLabel(detail.delivery_status)));
   const isDetailBreached = Boolean(tempData && tempData.breach);
   const detailBreachBadge = createTextElement(
     'span',
@@ -817,7 +839,7 @@ function renderDeliveryDetailPanel(container, detail, tempData) {
   const grid = createTextElement('div', 'forecast-details-grid');
   grid.style.marginTop = '12px';
   addDetailItem(grid, 'Transporter Identity', detail.transporter_name || currentUser?.username || '—');
-  addDetailItem(grid, 'Order Status', detail.order_status || '—');
+  addDetailItem(grid, 'Order Status', formatStatusLabel(detail.order_status));
   addDetailItem(grid, 'Farmer', detail.farmer_name || '—');
   addDetailItem(grid, 'Buyer', detail.buyer_company_name || '—');
   addDetailItem(grid, 'Destination Warehouse', detail.destination_warehouse || '—');
@@ -975,6 +997,19 @@ async function refreshAllData() {
 
 document.addEventListener('DOMContentLoaded', () => {
   initProfileHeader();
+  if (deliveriesPaginationInfo) deliveriesPaginationInfo.textContent = 'No deliveries to show';
+  const deliveriesEmptyCopy = deliveriesEmpty ? deliveriesEmpty.querySelector('p') : null;
+  if (deliveriesEmptyCopy) {
+    deliveriesEmptyCopy.textContent = 'No deliveries yet — claim an open job from the Job Board to get started.';
+  }
+  deliveryChips.forEach((chip) => {
+    if (chip) {
+      const val = chip.getAttribute('data-status') || '';
+      if (Object.prototype.hasOwnProperty.call(STATUS_DISPLAY_LABELS, val)) {
+        chip.textContent = STATUS_DISPLAY_LABELS[val];
+      }
+    }
+  });
   refreshAllData();
 
   if (logoutBtn) {

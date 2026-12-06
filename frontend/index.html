@@ -99,15 +99,15 @@
               autocomplete="username" 
               placeholder="e.g. tahir_greenacres" 
               required>
+            <p class="field-error hidden" data-error-for="loginUsername" aria-live="polite"></p>
           </div>
 
           <div class="field">
             <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
               <label for="loginPassword" style="margin-bottom: 0;">Password</label>
-              <a href="javascript:void(0)" id="forgotPasswordLink" class="forgot-link">
+              <button type="button" id="forgotPasswordLink" class="forgot-link" aria-expanded="false" aria-controls="forgotPasswordNote">
                 Forgot password?
-                <span class="tooltip">Password recovery is not available yet — it is planned for a future increment.</span>
-              </a>
+              </button>
             </div>
             <div class="password-wrap">
               <input 
@@ -129,12 +129,17 @@
                 </svg>
               </button>
             </div>
+            <p class="field-error hidden" data-error-for="loginPassword" aria-live="polite"></p>
           </div>
 
           <button type="submit" id="loginSubmitBtn" class="btn" style="margin-top: 10px;">
             <span id="loginBtnText">Sign In to AgriGrid</span>
             <span id="loginSpinner" class="spinner hidden"></span>
           </button>
+
+          <div id="forgotPasswordNote" class="forgot-note hidden" role="note">
+            Self-service password reset is not yet available. Please contact the platform operator for password assistance.
+          </div>
         </form>
 
         <!-- ==========================================
@@ -161,6 +166,7 @@
                 name="farm_name" 
                 placeholder="e.g. Green Acres Organic Field" 
                 maxlength="100">
+              <p class="field-error hidden" data-error-for="regFarmName" aria-live="polite"></p>
             </div>
           </div>
 
@@ -174,6 +180,7 @@
                 name="company_name" 
                 placeholder="e.g. Metro Wholesale Foods" 
                 maxlength="100">
+              <p class="field-error hidden" data-error-for="regCompanyName" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -184,6 +191,7 @@
                 name="contact_phone" 
                 placeholder="e.g. +92-300-1234567" 
                 maxlength="20">
+              <p class="field-error hidden" data-error-for="regContactPhone" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -193,6 +201,7 @@
                 id="regWarehouseAddress" 
                 name="warehouse_address" 
                 placeholder="e.g. Metro Central Hub, Industrial Area, Lahore">
+              <p class="field-error hidden" data-error-for="regWarehouseAddress" aria-live="polite"></p>
             </div>
 
             <div class="field" style="background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;">
@@ -209,6 +218,7 @@
                     name="warehouse_gps_latitude" 
                     step="0.0001" 
                     placeholder="e.g. 31.5204">
+                  <p class="field-error hidden" data-error-for="regWarehouseGpsLat" aria-live="polite"></p>
                 </div>
                 <div>
                   <label for="regWarehouseGpsLng" style="font-size: 11px;">Longitude (-180 to 180)</label>
@@ -218,6 +228,7 @@
                     name="warehouse_gps_longitude" 
                     step="0.0001" 
                     placeholder="e.g. 74.3587">
+                  <p class="field-error hidden" data-error-for="regWarehouseGpsLng" aria-live="polite"></p>
                 </div>
               </div>
             </div>
@@ -233,6 +244,7 @@
                 name="full_name"
                 placeholder="e.g. Ali Khan"
                 maxlength="100">
+              <p class="field-error hidden" data-error-for="regFullName" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -243,6 +255,7 @@
                 name="phone"
                 placeholder="e.g. 0300-1234567"
                 maxlength="20">
+              <p class="field-error hidden" data-error-for="regPhone" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -253,6 +266,7 @@
                 name="cnic"
                 placeholder="e.g. 35202-1234567-1"
                 maxlength="15">
+              <p class="field-error hidden" data-error-for="regCnic" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -265,6 +279,7 @@
                 <option value="Tractor Trolley">Tractor Trolley</option>
                 <option value="Other">Other</option>
               </select>
+              <p class="field-error hidden" data-error-for="regVehicleType" aria-live="polite"></p>
             </div>
 
             <div class="field">
@@ -275,6 +290,7 @@
                 name="vehicle_plate"
                 placeholder="e.g. LEA-1234"
                 maxlength="12">
+              <p class="field-error hidden" data-error-for="regVehiclePlate" aria-live="polite"></p>
             </div>
           </div>
 
@@ -289,7 +305,8 @@
               minlength="3" 
               maxlength="50" 
               required>
-            <small style="display: block; font-size: 11px; color: var(--ink-soft); margin-top: 4px;">3–50 characters, letters and numbers only</small>
+            <small style="display: block; font-size: 11px; color: var(--ink-soft); margin-top: 4px;">3–50 characters</small>
+            <p class="field-error hidden" data-error-for="regUsername" aria-live="polite"></p>
           </div>
 
           <div class="field">
@@ -315,22 +332,24 @@
                 </svg>
               </button>
             </div>
+            <p class="field-error hidden" data-error-for="regPassword" aria-live="polite"></p>
             <!-- Password Validation Rules -->
             <div class="pwd-rules">
               <span id="pwdRuleLength" class="pwd-rule">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path class="pwd-check" d="M8.5 12.5l2.3 2.3 4.7-4.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
                 Min 8 chars
               </span>
               <span id="pwdRuleComplexity" class="pwd-rule">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path class="pwd-check" d="M8.5 12.5l2.3 2.3 4.7-4.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
                 Upper, lower, number
               </span>
             </div>
-          </div>
-
-          <!-- Role Assurance Indicator -->
-          <div id="regRoleIndicator" style="background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; font-size: 12px;">
-            <span id="regRoleBadgeText" style="font-weight: 600; color: var(--ink);">Farmer account</span>
           </div>
 
           <button type="submit" id="registerSubmitBtn" class="btn" style="margin-top: 6px;">

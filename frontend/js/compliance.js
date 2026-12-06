@@ -121,6 +121,15 @@ function getVerificationBadgeClass(status) {
   return 'cancelled';
 }
 
+function formatVerificationStatusLabel(status) {
+  const map = {
+    pending: 'Pending',
+    verified: 'Verified',
+    rejected: 'Rejected'
+  };
+  return map[String(status || '').toLowerCase()] || String(status || '');
+}
+
 function showToast(message, type = 'info') {
   if (!toastContainer) return;
 
@@ -276,7 +285,7 @@ function renderVerificationsTable(profiles) {
     tr.appendChild(vehicleTd);
 
     const statusTd = document.createElement('td');
-    statusTd.appendChild(createTextElement('span', `status ${getVerificationBadgeClass(vStatus)}`, vStatus));
+    statusTd.appendChild(createTextElement('span', `status ${getVerificationBadgeClass(vStatus)}`, formatVerificationStatusLabel(vStatus)));
     if (vStatus === 'rejected' && profile.rejection_reason) {
       statusTd.appendChild(createTextElement('div', 'cell-batch', `Reason: ${profile.rejection_reason}`));
     }
@@ -299,8 +308,6 @@ function renderVerificationsTable(profiles) {
       actionGroup.appendChild(rejectBtn);
 
       actionTd.appendChild(actionGroup);
-    } else {
-      actionTd.appendChild(createTextElement('span', 'cell-price-na', '—'));
     }
     tr.appendChild(actionTd);
 

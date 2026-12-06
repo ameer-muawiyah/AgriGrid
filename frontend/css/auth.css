@@ -111,9 +111,11 @@ body, .topbar, .doorway, .col-card, input, select, .btn, .chip, .tab-btn {
 
 /* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; max-width: 100%; overflow-x: clip; }
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
   font-family: "Public Sans", system-ui, sans-serif;
@@ -160,7 +162,7 @@ input, select { font: inherit; }
 
 /* ── Login Stage (Editorial Split) ── */
 .login-stage {
-  display: grid; grid-template-columns: 0.9fr 1.1fr; min-height: calc(100vh - 62px);
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); min-height: calc(100vh - 68px);
 }
 
 /* Left: Photo panel */
@@ -185,6 +187,8 @@ input, select { font: inherit; }
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 38px 30px 14px;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   background: radial-gradient(560px 300px at 50% -60px, var(--clay-soft), transparent 70%);
 }
 
@@ -322,7 +326,7 @@ input, select { font: inherit; }
 [data-theme="light"] .tab-btn:not(.active) { color: #544230; }
 
 /* ── Form Fields ── */
-.field { margin-bottom: 14px; }
+.field { margin-bottom: 14px; scroll-margin-top: 90px; }
 .field label {
   display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;
 }
@@ -339,10 +343,19 @@ input, select { font: inherit; }
   border-color: var(--clay); outline: none;
   box-shadow: 0 0 0 3px var(--clay-soft);
 }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.field input.has-error {
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.form-row > div { min-width: 0; scroll-margin-top: 90px; }
+.field input.has-error,
+.field select.has-error {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.field-error {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--danger);
 }
 
 /* Explicit Light-Theme Input Contrast (Fix 1) */
@@ -376,15 +389,28 @@ input, select { font: inherit; }
 
 /* Password rules */
 .pwd-rules {
-  display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px;
 }
 .pwd-rule {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; font-weight: 500; color: var(--ink-soft);
-  transition: color 0.15s ease;
+  padding: 3px 9px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
-.pwd-rule.valid { color: var(--field); font-weight: 600; }
-.pwd-rule svg { width: 14px; height: 14px; }
+.pwd-rule.valid {
+  color: var(--field);
+  background: var(--field-soft);
+  border-color: var(--field);
+  font-weight: 600;
+}
+.pwd-rule svg { width: 15px; height: 15px; flex-shrink: 0; }
+.pwd-rule circle { transition: fill 0.15s ease, stroke 0.15s ease; }
+.pwd-rule .pwd-check { opacity: 0; stroke: var(--surface); transition: opacity 0.15s ease; }
+.pwd-rule.valid circle { fill: var(--field); stroke: var(--field); }
+.pwd-rule.valid .pwd-check { opacity: 1; }
 
 /* ── Buttons ── */
 .btn {
@@ -547,24 +573,35 @@ input, select { font: inherit; }
 
 /* ── Forgot Password ── */
 .forgot-link {
-  display: inline-block; color: var(--ink-soft); font-size: 12.5px;
-  text-decoration: none; margin-top: 6px; position: relative;
-  cursor: help; border-bottom: 1px dashed var(--line);
+  display: inline-block; background: none; border: none; padding: 0;
+  color: var(--ink-soft); font-size: 12.5px;
+  text-decoration: none; margin-top: 6px;
+  cursor: pointer; border-bottom: 1px dashed var(--line);
+  font-family: inherit;
 }
 /* High-contrast forgot-password link in light mode (Fix 4: 9.39:1 against #fffdf7) */
 [data-theme="light"] .forgot-link {
   color: #544230;
   border-bottom-color: #544230;
 }
-.forgot-link .tooltip {
-  display: none; position: absolute; bottom: 100%; left: 50%;
-  transform: translateX(-50%); margin-bottom: 8px;
-  background: var(--ink); color: var(--paper); font-size: 11px;
-  padding: 6px 12px; border-radius: 8px; white-space: nowrap;
-  box-shadow: var(--shadow-sm); pointer-events: none; z-index: 10;
+.forgot-link:hover,
+.forgot-link[aria-expanded="true"] {
+  color: var(--clay);
+  border-bottom-color: var(--clay);
 }
-.forgot-link:hover .tooltip,
-.forgot-link:focus .tooltip { display: block; }
+.forgot-note {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
 
 /* ── Toast Container ── */
 .toast-container {
@@ -638,6 +675,7 @@ input, select { font: inherit; }
   border-radius: 8px;
   border: 1px solid var(--line);
   margin-bottom: 8px;
+  overflow: hidden;
 }
 .buyer-map-status {
   font-size: 11.5px;

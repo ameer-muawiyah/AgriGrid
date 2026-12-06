@@ -43,8 +43,6 @@ const regPhoneInput = document.getElementById('regPhone');
 const regCnicInput = document.getElementById('regCnic');
 const regVehicleTypeSelect = document.getElementById('regVehicleType');
 const regVehiclePlateInput = document.getElementById('regVehiclePlate');
-const regRoleIndicator = document.getElementById('regRoleIndicator');
-const regRoleBadgeText = document.getElementById('regRoleBadgeText');
 const regFarmNameInput = document.getElementById('regFarmName');
 const regUsernameInput = document.getElementById('regUsername');
 const regPasswordInput = document.getElementById('regPassword');
@@ -54,6 +52,29 @@ const registerSpinner = document.getElementById('registerSpinner');
 const toggleRegPasswordBtn = document.getElementById('toggleRegPasswordBtn');
 const pwdRuleLength = document.getElementById('pwdRuleLength');
 const pwdRuleComplexity = document.getElementById('pwdRuleComplexity');
+const forgotPasswordLink = document.getElementById('forgotPasswordLink');
+const forgotPasswordNote = document.getElementById('forgotPasswordNote');
+
+/**
+ * Toggle inline forgot-password assistance note
+ */
+function hideForgotPasswordNote() {
+  if (forgotPasswordNote) {
+    forgotPasswordNote.classList.add('hidden');
+  }
+  if (forgotPasswordLink) {
+    forgotPasswordLink.setAttribute('aria-expanded', 'false');
+  }
+}
+
+if (forgotPasswordLink && forgotPasswordNote) {
+  forgotPasswordLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    const isHidden = forgotPasswordNote.classList.contains('hidden');
+    forgotPasswordNote.classList.toggle('hidden', !isHidden);
+    forgotPasswordLink.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+  });
+}
 
 /**
  * Tab Switching Logic
@@ -61,6 +82,7 @@ const pwdRuleComplexity = document.getElementById('pwdRuleComplexity');
 function switchTab(target) {
   clearAlert();
   clearInputErrors();
+  hideForgotPasswordNote();
 
   if (target === 'login') {
     // Tab pill styling
@@ -148,28 +170,25 @@ setupPasswordToggle(toggleLoginPasswordBtn, loginPasswordInput);
 setupPasswordToggle(toggleRegPasswordBtn, regPasswordInput);
 
 /**
- * Real-time Password Validation Hints on Registration
+ * Real-time Password Validation Checklist on Registration
  */
+function updatePasswordChecklist() {
+  if (!regPasswordInput) return;
+  const val = regPasswordInput.value;
+  const hasMinLength = val.length >= 8;
+  const hasComplexity = /[A-Z]/.test(val) && /[a-z]/.test(val) && /[0-9]/.test(val);
+
+  if (pwdRuleLength) {
+    pwdRuleLength.classList.toggle('valid', hasMinLength);
+  }
+  if (pwdRuleComplexity) {
+    pwdRuleComplexity.classList.toggle('valid', hasComplexity);
+  }
+}
+
 if (regPasswordInput) {
-  regPasswordInput.addEventListener('input', () => {
-    const val = regPasswordInput.value;
-    const hasMinLength = val.length >= 8;
-    const hasComplexity = /[A-Z]/.test(val) && /[a-z]/.test(val) && /[0-9]/.test(val);
-
-    // Update length indicator
-    if (pwdRuleLength) {
-      pwdRuleLength.className = hasMinLength 
-        ? 'pwd-rule valid' 
-        : 'pwd-rule';
-    }
-
-    // Update complexity indicator
-    if (pwdRuleComplexity) {
-      pwdRuleComplexity.className = hasComplexity 
-        ? 'pwd-rule valid' 
-        : 'pwd-rule';
-    }
-  });
+  regPasswordInput.addEventListener('input', updatePasswordChecklist);
+  regPasswordInput.addEventListener('change', updatePasswordChecklist);
 }
 
 /**
@@ -211,11 +230,56 @@ function clearAlert() {
   }
 }
 
+function setFieldError(inputEl, message) {
+  if (!inputEl) return;
+  inputEl.classList.add('has-error');
+  inputEl.setAttribute('aria-invalid', 'true');
+  const errEl = document.querySelector(`[data-error-for="${inputEl.id}"]`);
+  if (errEl) {
+    errEl.textContent = message;
+    errEl.classList.remove('hidden');
+  }
+}
+
+function clearFieldError(inputEl) {
+  if (!inputEl) return;
+  inputEl.classList.remove('has-error');
+  inputEl.removeAttribute('aria-invalid');
+  const errEl = document.querySelector(`[data-error-for="${inputEl.id}"]`);
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+}
+
 function clearInputErrors() {
   document.querySelectorAll('.field input, .field select').forEach(input => {
     input.classList.remove('has-error');
+    input.removeAttribute('aria-invalid');
+  });
+  document.querySelectorAll('.field-error').forEach(errEl => {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
   });
 }
+
+function focusAndScrollFirstError(errors) {
+  if (!errors || errors.length === 0) return;
+  const firstInput = errors[0].input;
+  const container = firstInput.closest('.form-row > div') || firstInput.closest('.field') || firstInput;
+  if (container && typeof container.scrollIntoView === 'function') {
+    container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  if (firstInput && typeof firstInput.focus === 'function') {
+    firstInput.focus({ preventScroll: true });
+  }
+}
+
+document.querySelectorAll('#loginForm input, #registerForm input, #registerForm select').forEach(el => {
+  const clearSelf = () => clearFieldError(el);
+  el.addEventListener('input', clearSelf);
+  el.addEventListener('change', clearSelf);
+});
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -268,18 +332,17 @@ if (loginForm) {
     const username = loginUsernameInput.value.trim();
     const password = loginPasswordInput.value;
 
-    // Client-side quick checks
+    // Client-side validation (report all empty fields inline)
+    const loginErrors = [];
     if (!username) {
-      showAlert('Please enter your username.', 'error');
-      loginUsernameInput.classList.add('has-error');
-      loginUsernameInput.focus();
-      return;
+      loginErrors.push({ input: loginUsernameInput, message: 'Please enter your username.' });
     }
-
     if (!password) {
-      showAlert('Please enter your password.', 'error');
-      loginPasswordInput.classList.add('has-error');
-      loginPasswordInput.focus();
+      loginErrors.push({ input: loginPasswordInput, message: 'Please enter your password.' });
+    }
+    if (loginErrors.length > 0) {
+      loginErrors.forEach(err => setFieldError(err.input, err.message));
+      focusAndScrollFirstError(loginErrors);
       return;
     }
 
@@ -313,22 +376,28 @@ if (loginForm) {
           sessionStorage.setItem('agrigrid_user', JSON.stringify(responseData.user));
         }
 
+        const navigateTo = (url) => {
+          if (loginUsernameInput) loginUsernameInput.value = '';
+          if (loginPasswordInput) loginPasswordInput.value = '';
+          window.location.href = url;
+        };
+
         const role = responseData.role || (responseData.user && responseData.user.role) || 'farmer';
         if (role === 'farmer') {
           showAlert('Authentication verified. Loading Farmer Dashboard...', 'success');
-          setTimeout(() => { window.location.href = 'dashboard.html'; }, 500);
+          setTimeout(() => navigateTo('dashboard.html'), 500);
         } else if (role === 'buyer') {
           showAlert('Authentication verified. Loading Marketplace Catalog...', 'success');
-          setTimeout(() => { window.location.href = 'buyer_dashboard.html'; }, 500);
+          setTimeout(() => navigateTo('buyer_dashboard.html'), 500);
         } else if (role === 'transporter') {
           showAlert('Authentication verified. Loading Transporter Console...', 'success');
-          setTimeout(() => { window.location.href = 'transporter_dashboard.html'; }, 500);
+          setTimeout(() => navigateTo('transporter_dashboard.html'), 500);
         } else if (role === 'compliance_officer') {
           showAlert('Authentication verified. Loading Compliance Console...', 'success');
-          setTimeout(() => { window.location.href = 'compliance_dashboard.html'; }, 500);
+          setTimeout(() => navigateTo('compliance_dashboard.html'), 500);
         } else {
           showAlert(`Authenticated as ${role}. Redirecting to console...`, 'success');
-          setTimeout(() => { window.location.href = `dashboard.html?role=${encodeURIComponent(role)}`; }, 500);
+          setTimeout(() => navigateTo(`dashboard.html?role=${encodeURIComponent(role)}`), 500);
         }
       } else {
         const errorMsg = extractErrorMessage(responseData, 'Authentication failed. Please verify your credentials.');
@@ -493,22 +562,161 @@ if (regRoleSelect) {
       if (buyerFields) buyerFields.classList.remove('hidden');
       if (transporterFields) transporterFields.classList.add('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Buyer Account';
-      if (regRoleBadgeText) regRoleBadgeText.textContent = 'Buyer account';
       syncBuyerLocationPicker();
     } else if (role === 'transporter') {
       if (farmerFields) farmerFields.classList.add('hidden');
       if (buyerFields) buyerFields.classList.add('hidden');
       if (transporterFields) transporterFields.classList.remove('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Transporter Account';
-      if (regRoleBadgeText) regRoleBadgeText.textContent = 'Transporter account';
     } else {
       if (farmerFields) farmerFields.classList.remove('hidden');
       if (buyerFields) buyerFields.classList.add('hidden');
       if (transporterFields) transporterFields.classList.add('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Farmer Account';
-      if (regRoleBadgeText) regRoleBadgeText.textContent = 'Farmer account';
     }
   });
+}
+
+const TRANSPORTER_VEHICLE_TYPES = new Set(['Truck', 'Pickup', 'Van', 'Tractor Trolley', 'Other']);
+
+function validateRegistrationForm(selectedRole) {
+  const errors = [];
+  const username = regUsernameInput ? regUsernameInput.value.trim() : '';
+  const password = regPasswordInput ? regPasswordInput.value : '';
+
+  const payload = {
+    username: username,
+    password: password,
+    role: selectedRole
+  };
+
+  if (selectedRole === 'farmer') {
+    const farmName = regFarmNameInput ? regFarmNameInput.value.trim() : '';
+    if (!farmName) {
+      errors.push({ input: regFarmNameInput, message: 'Farm / Facility Name is required for farmer accounts.' });
+    } else {
+      payload.farm_name = farmName;
+    }
+  } else if (selectedRole === 'buyer') {
+    const companyName = regCompanyNameInput ? regCompanyNameInput.value.trim() : '';
+    const contactPhone = regContactPhoneInput ? regContactPhoneInput.value.trim() : '';
+    const warehouseAddress = regWarehouseAddressInput ? regWarehouseAddressInput.value.trim() : '';
+
+    if (!companyName) {
+      errors.push({ input: regCompanyNameInput, message: 'Company / Business Name is required.' });
+    } else if (companyName.length < 2 || companyName.length > 100) {
+      errors.push({ input: regCompanyNameInput, message: 'Company / Business Name must be between 2 and 100 characters.' });
+    } else {
+      payload.company_name = companyName;
+    }
+
+    if (!contactPhone) {
+      errors.push({ input: regContactPhoneInput, message: 'Contact Phone Number is required.' });
+    } else if (contactPhone.length < 7 || contactPhone.length > 20) {
+      errors.push({ input: regContactPhoneInput, message: 'Contact Phone Number must be between 7 and 20 characters.' });
+    } else {
+      payload.contact_phone = contactPhone;
+    }
+
+    if (!warehouseAddress) {
+      errors.push({ input: regWarehouseAddressInput, message: 'Warehouse Delivery Address is required.' });
+    } else if (warehouseAddress.length < 5) {
+      errors.push({ input: regWarehouseAddressInput, message: 'Warehouse Delivery Address must be at least 5 characters.' });
+    } else {
+      payload.warehouse_address = warehouseAddress;
+    }
+
+    const latVal = regWarehouseGpsLatInput ? regWarehouseGpsLatInput.value.trim() : '';
+    const lngVal = regWarehouseGpsLngInput ? regWarehouseGpsLngInput.value.trim() : '';
+
+    if (latVal !== '') {
+      const parsedLat = Number(latVal);
+      if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+        errors.push({ input: regWarehouseGpsLatInput, message: 'Warehouse GPS Latitude must be between -90 and 90.' });
+      } else {
+        payload.warehouse_gps_latitude = parsedLat;
+      }
+    }
+
+    if (lngVal !== '') {
+      const parsedLng = Number(lngVal);
+      if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+        errors.push({ input: regWarehouseGpsLngInput, message: 'Warehouse GPS Longitude must be between -180 and 180.' });
+      } else {
+        payload.warehouse_gps_longitude = parsedLng;
+      }
+    }
+  } else if (selectedRole === 'transporter') {
+    const fullName = regFullNameInput ? regFullNameInput.value.trim() : '';
+    const phone = regPhoneInput ? regPhoneInput.value.trim() : '';
+    const cnic = regCnicInput ? regCnicInput.value.trim() : '';
+    const vehicleType = regVehicleTypeSelect ? regVehicleTypeSelect.value.trim() : '';
+    const vehiclePlate = regVehiclePlateInput ? regVehiclePlateInput.value.trim() : '';
+
+    if (!fullName) {
+      errors.push({ input: regFullNameInput, message: 'Full Name is required.' });
+    } else if (fullName.length < 3 || fullName.length > 100) {
+      errors.push({ input: regFullNameInput, message: 'Full Name must be between 3 and 100 characters.' });
+    } else {
+      payload.full_name = fullName;
+    }
+
+    const phoneCompact = phone.replace(/[\s-]+/g, '');
+    if (!phone) {
+      errors.push({ input: regPhoneInput, message: 'Phone Number is required.' });
+    } else if (!/^(03\d{9}|\+923\d{9})$/.test(phoneCompact)) {
+      errors.push({ input: regPhoneInput, message: 'Enter a valid Pakistani mobile number, e.g. 0300-1234567.' });
+    } else {
+      payload.phone = phone;
+    }
+
+    if (!cnic) {
+      errors.push({ input: regCnicInput, message: 'CNIC is required.' });
+    } else if (!/^(\d{13}|\d{5}-\d{7}-\d)$/.test(cnic)) {
+      errors.push({ input: regCnicInput, message: 'CNIC must be 13 digits or formatted as 35202-1234567-1.' });
+    } else {
+      payload.cnic = cnic;
+    }
+
+    if (!vehicleType) {
+      errors.push({ input: regVehicleTypeSelect, message: 'Vehicle Type is required.' });
+    } else if (!TRANSPORTER_VEHICLE_TYPES.has(vehicleType)) {
+      errors.push({ input: regVehicleTypeSelect, message: 'Please select a valid vehicle type.' });
+    } else {
+      payload.vehicle_type = vehicleType;
+    }
+
+    if (!vehiclePlate) {
+      errors.push({ input: regVehiclePlateInput, message: 'Vehicle Plate Number is required.' });
+    } else if (!/^[A-Za-z0-9 -]{3,12}$/.test(vehiclePlate)) {
+      errors.push({ input: regVehiclePlateInput, message: 'Vehicle Plate Number must be 3–12 letters, numbers, spaces, or hyphens.' });
+    } else {
+      payload.vehicle_plate = vehiclePlate;
+    }
+  }
+
+  // Common validations aligned with backend /api/auth/register + auth.py
+  if (!username) {
+    errors.push({ input: regUsernameInput, message: 'Username is required.' });
+  } else if (username.length < 3 || username.length > 50) {
+    errors.push({ input: regUsernameInput, message: 'Username must be between 3 and 50 characters.' });
+  }
+
+  if (!password) {
+    errors.push({ input: regPasswordInput, message: 'Password is required.' });
+  } else if (
+    password.length < 8 ||
+    !/[A-Z]/.test(password) ||
+    !/[a-z]/.test(password) ||
+    !/\d/.test(password)
+  ) {
+    errors.push({
+      input: regPasswordInput,
+      message: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, and one number.'
+    });
+  }
+
+  return { errors, payload, username };
 }
 
 /**
@@ -523,109 +731,11 @@ if (registerForm) {
     clearInputErrors();
 
     const selectedRole = regRoleSelect ? regRoleSelect.value : 'farmer';
-    const username = regUsernameInput.value.trim();
-    const password = regPasswordInput.value;
+    const { errors, payload, username } = validateRegistrationForm(selectedRole);
 
-    let payload = {
-      username: username,
-      password: password,
-      role: selectedRole
-    };
-
-    if (selectedRole === 'farmer') {
-      const farmName = regFarmNameInput ? regFarmNameInput.value.trim() : '';
-      if (!farmName) {
-        showAlert('Farm / Facility Name is required for farmer accounts.', 'error');
-        if (regFarmNameInput) {
-          regFarmNameInput.classList.add('has-error');
-          regFarmNameInput.focus();
-        }
-        return;
-      }
-      payload.farm_name = farmName;
-    } else if (selectedRole === 'buyer') {
-      const companyName = regCompanyNameInput ? regCompanyNameInput.value.trim() : '';
-      const contactPhone = regContactPhoneInput ? regContactPhoneInput.value.trim() : '';
-      const warehouseAddress = regWarehouseAddressInput ? regWarehouseAddressInput.value.trim() : '';
-
-      if (!companyName || !contactPhone || !warehouseAddress) {
-        showAlert('Company name, phone, and warehouse address are required.', 'error');
-        if (!companyName && regCompanyNameInput) regCompanyNameInput.classList.add('has-error');
-        if (!contactPhone && regContactPhoneInput) regContactPhoneInput.classList.add('has-error');
-        if (!warehouseAddress && regWarehouseAddressInput) regWarehouseAddressInput.classList.add('has-error');
-        return;
-      }
-
-      payload.company_name = companyName;
-      payload.contact_phone = contactPhone;
-      payload.warehouse_address = warehouseAddress;
-
-      const latVal = regWarehouseGpsLatInput ? regWarehouseGpsLatInput.value.trim() : '';
-      const lngVal = regWarehouseGpsLngInput ? regWarehouseGpsLngInput.value.trim() : '';
-
-      if (latVal !== '') {
-        const parsedLat = parseFloat(latVal);
-        if (isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90) {
-          showAlert('Warehouse GPS Latitude must be between -90 and 90.', 'error');
-          if (regWarehouseGpsLatInput) regWarehouseGpsLatInput.classList.add('has-error');
-          return;
-        }
-        payload.warehouse_gps_latitude = parsedLat;
-      }
-
-      if (lngVal !== '') {
-        const parsedLng = parseFloat(lngVal);
-        if (isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180) {
-          showAlert('Warehouse GPS Longitude must be between -180 and 180.', 'error');
-          if (regWarehouseGpsLngInput) regWarehouseGpsLngInput.classList.add('has-error');
-          return;
-        }
-        payload.warehouse_gps_longitude = parsedLng;
-      }
-    } else if (selectedRole === 'transporter') {
-      const fullName = regFullNameInput ? regFullNameInput.value.trim() : '';
-      const phone = regPhoneInput ? regPhoneInput.value.trim() : '';
-      const cnic = regCnicInput ? regCnicInput.value.trim() : '';
-      const vehicleType = regVehicleTypeSelect ? regVehicleTypeSelect.value.trim() : '';
-      const vehiclePlate = regVehiclePlateInput ? regVehiclePlateInput.value.trim() : '';
-
-      if (!fullName || !phone || !cnic || !vehicleType || !vehiclePlate) {
-        showAlert('Transporter name, phone, CNIC, vehicle type, and plate number are required.', 'error');
-        if (!fullName && regFullNameInput) regFullNameInput.classList.add('has-error');
-        if (!phone && regPhoneInput) regPhoneInput.classList.add('has-error');
-        if (!cnic && regCnicInput) regCnicInput.classList.add('has-error');
-        if (!vehicleType && regVehicleTypeSelect) regVehicleTypeSelect.classList.add('has-error');
-        if (!vehiclePlate && regVehiclePlateInput) regVehiclePlateInput.classList.add('has-error');
-        return;
-      }
-
-      payload.full_name = fullName;
-      payload.phone = phone;
-      payload.cnic = cnic;
-      payload.vehicle_type = vehicleType;
-      payload.vehicle_plate = vehiclePlate;
-    }
-
-    // Common validations: username
-    if (!username) {
-      showAlert('Username is required.', 'error');
-      regUsernameInput.classList.add('has-error');
-      regUsernameInput.focus();
-      return;
-    }
-
-    if (username.length < 3 || username.length > 50) {
-      showAlert('Username must be between 3 and 50 characters.', 'error');
-      regUsernameInput.classList.add('has-error');
-      regUsernameInput.focus();
-      return;
-    }
-
-    // Common validations: password
-    if (!password || password.length < 8) {
-      showAlert('Password must be at least 8 characters long.', 'error');
-      regPasswordInput.classList.add('has-error');
-      regPasswordInput.focus();
+    if (errors.length > 0) {
+      errors.forEach(err => setFieldError(err.input, err.message));
+      focusAndScrollFirstError(errors);
       return;
     }
 
@@ -656,12 +766,12 @@ if (registerForm) {
       if (response.status === 201 || (response.ok && responseData && responseData.success)) {
         const successMessage = responseData?.message || 'Registration successful. Please log in.';
         registerForm.reset();
+        updatePasswordChecklist();
         if (farmerFields) farmerFields.classList.remove('hidden');
         if (buyerFields) buyerFields.classList.add('hidden');
         if (transporterFields) transporterFields.classList.add('hidden');
         if (regRoleSelect) regRoleSelect.value = 'farmer';
         if (registerBtnText) registerBtnText.textContent = 'Create Farmer Account';
-        if (regRoleBadgeText) regRoleBadgeText.textContent = 'Farmer account';
         switchTab('login');
         showAlert(successMessage, 'success');
         if (loginUsernameInput) {
@@ -671,9 +781,11 @@ if (registerForm) {
       } else {
         const errorMsg = extractErrorMessage(responseData, 'Registration failed. Please check your details and try again.');
         showAlert(errorMsg, 'error');
-        if (errorMsg.toLowerCase().includes('username')) {
-          regUsernameInput.classList.add('has-error');
-          regUsernameInput.focus();
+        if (errorMsg.toLowerCase().includes('username') && regUsernameInput) {
+          setFieldError(regUsernameInput, errorMsg);
+          focusAndScrollFirstError([{ input: regUsernameInput, message: errorMsg }]);
+        } else if (alertBox) {
+          alertBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }
     } catch (networkError) {
@@ -688,12 +800,21 @@ if (registerForm) {
   });
 }
 
-// Global initialization
-document.addEventListener('DOMContentLoaded', () => {
-  // Check if user is already logged in with valid token
+// Sign-out & page-load session hygiene
+function enforceSignOutHygiene() {
   const existingToken = sessionStorage.getItem('agrigrid_token');
-  if (existingToken) {
-    // Session token detected notice (soft prompt)
+  if (!existingToken) {
+    sessionStorage.removeItem('agrigrid_user');
+    if (loginForm) loginForm.reset();
+    if (loginUsernameInput) loginUsernameInput.value = '';
+    if (loginPasswordInput) {
+      loginPasswordInput.value = '';
+      loginPasswordInput.setAttribute('type', 'password');
+    }
+    if (toggleLoginPasswordBtn) {
+      toggleLoginPasswordBtn.classList.remove('pwd-visible');
+    }
+  } else {
     const existingUser = sessionStorage.getItem('agrigrid_user');
     let username = '';
     if (existingUser) {
@@ -705,4 +826,14 @@ document.addEventListener('DOMContentLoaded', () => {
       loginUsernameInput.value = username;
     }
   }
+  updatePasswordChecklist();
+}
+
+document.addEventListener('DOMContentLoaded', enforceSignOutHygiene);
+window.addEventListener('pageshow', enforceSignOutHygiene);
+window.addEventListener('pagehide', () => {
+  if (!sessionStorage.getItem('agrigrid_token')) {
+    if (loginUsernameInput) loginUsernameInput.value = '';
+  }
+  if (loginPasswordInput) loginPasswordInput.value = '';
 });

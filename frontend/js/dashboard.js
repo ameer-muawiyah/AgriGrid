@@ -899,8 +899,42 @@ if (confirmDeleteBtn) {
 // 7B. PREDICTIVE YIELD FORECAST & TELEMETRY ENGINE (Increment 2 Phase 4)
 // =========================================================================
 
+const FORECAST_SLOW_HINT_MS = 15000;
+const FORECAST_TIMEOUT_MS = 100000;
+const FORECAST_UNAVAILABLE_MSG = 'The forecast service is unavailable right now. Your listings and orders are unaffected — please try again shortly.';
+
 let activeForecastExplainRequestId = 0;
 let activeForecastExplainAbortController = null;
+let activeForecastErrorToast = null;
+let activeForecastWaitToast = null;
+
+function clearForecastFeedbackToasts() {
+  if (activeForecastErrorToast && activeForecastErrorToast.isConnected) {
+    activeForecastErrorToast.remove();
+  }
+  activeForecastErrorToast = null;
+  if (activeForecastWaitToast && activeForecastWaitToast.isConnected) {
+    activeForecastWaitToast.remove();
+  }
+  activeForecastWaitToast = null;
+}
+
+function clearForecastWaitToast() {
+  if (activeForecastWaitToast && activeForecastWaitToast.isConnected) {
+    activeForecastWaitToast.remove();
+  }
+  activeForecastWaitToast = null;
+}
+
+function extractForecastError(data) {
+  if (data && typeof data.error === 'string' && data.error.trim()) {
+    return data.error.trim();
+  }
+  if (data && data.error && typeof data.error.message === 'string' && data.error.message.trim()) {
+    return data.error.message.trim();
+  }
+  return FORECAST_UNAVAILABLE_MSG;
+}
 
 function closeForecastModal() {
   activeForecastExplainRequestId += 1;
@@ -937,10 +971,31 @@ window.handleForecastYield = async function(event, listingId) {
   const btn = event ? event.currentTarget : null;
   const originalHtml = btn ? btn.innerHTML : '⚡ Forecast Yield';
 
+  clearForecastFeedbackToasts();
+
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<span class="forecast-spinner"></span> Forecasting...';
   }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let slowTimer = null;
+  let timeoutTimer = null;
+
+  slowTimer = setTimeout(() => {
+    clearForecastWaitToast();
+    activeForecastWaitToast = showToast(
+      'Still working — the first forecast can take a bit longer because the local AI model may be starting.',
+      'info',
+      { persistent: true }
+    );
+  }, FORECAST_SLOW_HINT_MS);
+
+  timeoutTimer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, FORECAST_TIMEOUT_MS);
 
   try {
     const response = await fetch(`${API_BASE_URL}/yield/predict`, {
@@ -949,21 +1004,41 @@ window.handleForecastYield = async function(event, listingId) {
         'Content-Type': 'application/json',
         ...getAuthHeaders()
       },
-      body: JSON.stringify({ listing_id: Number(listingId) })
+      body: JSON.stringify({ listing_id: Number(listingId) }),
+      signal: controller.signal
     });
 
     const data = await response.json().catch(() => null);
+    const hasValidData = Boolean(
+      response.ok &&
+      data &&
+      data.success === true &&
+      data.data &&
+      typeof data.data === 'object' &&
+      data.data.forecast_id !== undefined &&
+      data.data.forecast_id !== null &&
+      typeof data.data.predicted_yield_kg === 'number' &&
+      Number.isFinite(data.data.predicted_yield_kg)
+    );
 
-    if (response.ok && data && data.success && data.data) {
+    if (hasValidData) {
+      clearForecastWaitToast();
       await openForecastModal(data.data, listingId);
     } else {
-      const errorMsg = (data && data.error) ? data.error : extractErrorMessage(data, 'Failed to generate yield forecast.');
-      showToast(errorMsg, 'error');
+      const errorMsg = extractForecastError(data);
+      activeForecastErrorToast = showToast(errorMsg, 'error', { persistent: true });
     }
   } catch (err) {
-    console.error('Yield prediction error:', err);
-    showToast(`Network error reaching AgriGrid API at ${API_BASE_URL}. Ensure backend is running.`, 'error');
+    if (timedOut) {
+      console.error('Yield prediction timed out:', err);
+    } else {
+      console.error('Yield prediction error:', err);
+    }
+    activeForecastErrorToast = showToast(FORECAST_UNAVAILABLE_MSG, 'error', { persistent: true });
   } finally {
+    if (slowTimer) clearTimeout(slowTimer);
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    clearForecastWaitToast();
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = originalHtml;
@@ -1101,6 +1176,23 @@ async function loadForecastExplanation(forecastId, requestId) {
   let reader = null;
   let receivedFirstChunk = false;
   let receivedDone = false;
+  let explainTimedOut = false;
+  let explainSlowTimer = null;
+  let explainTimeoutTimer = null;
+
+  explainSlowTimer = setTimeout(() => {
+    if (requestId === activeForecastExplainRequestId && !receivedFirstChunk && !receivedDone && forecastAiExplanation) {
+      forecastAiExplanation.textContent =
+        'Loading explanation… The first forecast can take a bit longer because the local AI model may be starting.';
+    }
+  }, FORECAST_SLOW_HINT_MS);
+
+  explainTimeoutTimer = setTimeout(() => {
+    if (requestId === activeForecastExplainRequestId && !receivedDone) {
+      explainTimedOut = true;
+      controller.abort();
+    }
+  }, FORECAST_TIMEOUT_MS);
 
   const processSseFrame = (frame) => {
     const dataLines = [];
@@ -1120,6 +1212,10 @@ async function loadForecastExplanation(forecastId, requestId) {
     if (!ev || typeof ev !== 'object') return;
 
     if (ev.type === 'chunk') {
+      if (explainSlowTimer) {
+        clearTimeout(explainSlowTimer);
+        explainSlowTimer = null;
+      }
       if (!receivedFirstChunk) {
         forecastAiExplanation.textContent = '';
         receivedFirstChunk = true;
@@ -1132,6 +1228,10 @@ async function loadForecastExplanation(forecastId, requestId) {
         forecastAiSource.textContent = 'Writing…';
       }
     } else if (ev.type === 'done') {
+      if (explainSlowTimer) {
+        clearTimeout(explainSlowTimer);
+        explainSlowTimer = null;
+      }
       receivedDone = true;
       forecastAiExplanation.textContent = typeof ev.explanation === 'string' ? ev.explanation : '';
       if (forecastAiSource) {
@@ -1197,10 +1297,12 @@ async function loadForecastExplanation(forecastId, requestId) {
       setForecastExplainUnavailable();
     }
   } catch (err) {
-    if (err && err.name === 'AbortError') return;
+    if (err && err.name === 'AbortError' && !explainTimedOut) return;
     if (requestId !== activeForecastExplainRequestId) return;
     setForecastExplainUnavailable();
   } finally {
+    if (explainSlowTimer) clearTimeout(explainSlowTimer);
+    if (explainTimeoutTimer) clearTimeout(explainTimeoutTimer);
     if (reader) {
       try {
         reader.releaseLock();
@@ -1264,9 +1366,10 @@ function renderForecastTelemetryContext(forecast) {
 // =========================================================================
 // 8. TOAST NOTIFICATION ENGINE
 // =========================================================================
-function showToast(message, type = 'info') {
-  if (!toastContainer) return;
+function showToast(message, type = 'info', options = {}) {
+  if (!toastContainer) return null;
 
+  const persistent = Boolean(options && options.persistent);
   const isSuccess = type === 'success';
   const isError = type === 'error';
 
@@ -1305,12 +1408,16 @@ function showToast(message, type = 'info') {
 
   toastContainer.appendChild(toast);
 
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateX(20px)';
-    toast.style.transition = 'all 0.3s ease';
-    setTimeout(() => toast.remove(), 300);
-  }, 4500);
+  if (!persistent) {
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(20px)';
+      toast.style.transition = 'all 0.3s ease';
+      setTimeout(() => toast.remove(), 300);
+    }, 4500);
+  }
+
+  return toast;
 }
 
 // =========================================================================
