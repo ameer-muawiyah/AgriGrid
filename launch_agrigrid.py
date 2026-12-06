@@ -86,15 +86,16 @@ def ensure_dependencies(py):
         print(">> Dependencies installed.")
 
 
-def ensure_database(py):
-    """Create + seed agrigrid.db on first run."""
-    db_path = os.path.join(ROOT, "backend", "database", "agrigrid.db")
-    if not os.path.isfile(db_path):
-        print(">> First run: creating and seeding the database...")
-        subprocess.run(
-            [py, os.path.join(ROOT, "backend", "database", "init_db.py")],
-            check=True, cwd=ROOT,
-        )
+def ensure_database(py, db_path=None):
+    """Initialise + seed agrigrid.db (idempotent — safe on every start)."""
+    init_script = os.path.join(ROOT, "backend", "database", "init_db.py")
+    cmd = [py, init_script] if db_path is None else [py, init_script, db_path]
+    print(">> Ensuring database is initialised and seeded...")
+    try:
+        subprocess.run(cmd, check=True, cwd=ROOT)
+    except (subprocess.CalledProcessError, Exception):
+        print(">> Database initialization failed — backend not started.")
+        sys.exit(1)
 
 
 def ensure_migrated(py):
