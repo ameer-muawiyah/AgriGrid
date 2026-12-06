@@ -8,13 +8,14 @@ Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §6.3, §10.3, API Contracts Delta v1.2 §7 (Endpoints 11 & 12),
          Phase 4 Build Package (PD-1..PD-12)
 
-Test Coverage (11 Tests)
+Test Coverage (12 Tests)
 ------------------------
   Environmental Telemetry Endpoints (TC-TEL)
     TC-TEL-01  GET /api/telemetry/weather — Offline weather fixture: exact values, keys & timestamp (200)
     TC-TEL-02  GET /api/telemetry/soil    — Offline soil fixture: exact values, keys & timestamp (200)
     TC-TEL-03  GET /api/telemetry/*       — Coordinate boundary & type validation (missing, >90, <-180, non-float -> 400)
     TC-TEL-04  GET /api/telemetry/*       — RBAC guards: Buyer (200), Transporter (403), Unauthenticated (401)
+    TC-TEL-05  POST /api/yield/predict    — Offline forecast carries offline_fixture provenance, fixture values & benchmark stability
 
   Telemetry Cache Lifecycle (TC-CCH)
     TC-CCH-01  Cache hit + TTL            — Fresh coords: 1st call offline_fixture, 2nd call cache; 6h TTL (±5s)
@@ -57,6 +58,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app import create_app  # noqa: E402
+from services.telemetry_service import _load_weather_fixture, _load_soil_fixture  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server configuration
@@ -82,6 +84,7 @@ _transporter_token: str = ""
 _farmer_b_token: str = ""
 
 _benchmark_listing_id: int = 0
+_benchmark_forecast: dict = {}
 
 TODAY = date.today()
 
@@ -526,7 +529,7 @@ def tc_cch_03_key_independence():
 
 def tc_yld_01_benchmark():
     """The Benchmark: Wheat 12.5 acres, 90d progress -> 18367.65 kg, 88% confidence, 0.90 env index, DB row verified."""
-    global _benchmark_listing_id
+    global _benchmark_listing_id, _benchmark_forecast
 
     # 1. Create unique Wheat listing as Tahir
     p_date = (TODAY - timedelta(days=90)).isoformat()
@@ -566,6 +569,7 @@ def tc_yld_01_benchmark():
     data = r_predict.json()
     status_ok = r_predict.status_code == 200 and data.get("success") is True
     forecast = data.get("data", {})
+    _benchmark_forecast = forecast
 
     yield_ok = forecast.get("predicted_yield_kg") == 18367.65
     conf_ok = forecast.get("confidence_score_pct") == 88
@@ -815,6 +819,43 @@ def tc_yld_04_repeat_predict_and_cache_interplay():
     )
 
 
+def tc_tel_05_yield_forecast_telemetry_context():
+    """TC-YLD-01 benchmark forecast exposes offline_fixture telemetry sources, fixture values, and unchanged formula outputs."""
+    weather_fixture = _load_weather_fixture()
+    soil_fixture = _load_soil_fixture()
+    forecast = _benchmark_forecast or {}
+
+    sources_ok = (
+        forecast.get("weather_source") == "offline_fixture"
+        and forecast.get("soil_source") == "offline_fixture"
+    )
+    values_ok = (
+        forecast.get("temperature_c") == weather_fixture.get("temperature_c")
+        and forecast.get("relative_humidity_pct") == weather_fixture.get("relative_humidity_pct")
+        and forecast.get("topsoil_moisture_vol_pct") == soil_fixture.get("topsoil_moisture_vol_pct")
+        and forecast.get("soil_ph") == soil_fixture.get("soil_ph")
+    )
+    benchmark_ok = (
+        forecast.get("predicted_yield_kg") == 18367.65
+        and forecast.get("confidence_score_pct") == 88
+    )
+
+    all_ok = bool(forecast) and sources_ok and values_ok and benchmark_ok
+    detail = (
+        f"weather_source='{forecast.get('weather_source')}' soil_source='{forecast.get('soil_source')}' "
+        f"temp={forecast.get('temperature_c')} humidity={forecast.get('relative_humidity_pct')} "
+        f"moisture={forecast.get('topsoil_moisture_vol_pct')} ph={forecast.get('soil_ph')} "
+        f"yield={forecast.get('predicted_yield_kg')} conf={forecast.get('confidence_score_pct')}%"
+    )
+
+    _check(
+        "TC-TEL-05",
+        "Yield forecast carries offline_fixture weather/soil provenance, exact fixture values, and unchanged 18367.65 kg / 88% benchmark",
+        all_ok,
+        detail,
+    )
+
+
 # ===========================================================================
 # TEARDOWN & BASELINE RESTORATION
 # ===========================================================================
@@ -874,6 +915,7 @@ def main():
         tc_yld_02_guards,
         tc_yld_03_all_crop_determinism,
         tc_yld_04_repeat_predict_and_cache_interplay,
+        tc_tel_05_yield_forecast_telemetry_context,
     ]
 
     try:

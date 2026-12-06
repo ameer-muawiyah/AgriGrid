@@ -44,7 +44,7 @@ SUITES: list[tuple[str, int]] = [
     ("test_frontend_contract.py", 5),
     ("test_marketplace_api.py", 20),
     ("test_escrow_orders.py", 18),
-    ("test_yield_telemetry.py", 11),
+    ("test_yield_telemetry.py", 12),
     ("test_farmer_wallet.py", 4),
     ("test_ai_explainer.py", 14),
     ("test_launcher_ai.py", 8),

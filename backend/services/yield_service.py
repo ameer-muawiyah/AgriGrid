@@ -254,6 +254,12 @@ def generate_yield_forecast(
             "environmental_index": float(row["environmental_index"]) if row["environmental_index"] is not None else None,
             "irrigation_advice": row["irrigation_advice"],
             "generated_at": row["generated_at"],
+            "weather_source": weather_source,
+            "soil_source": soil_source,
+            "temperature_c": weather_data.get("temperature_c"),
+            "relative_humidity_pct": weather_data.get("relative_humidity_pct"),
+            "topsoil_moisture_vol_pct": soil_data.get("topsoil_moisture_vol_pct"),
+            "soil_ph": soil_data.get("soil_ph"),
         }
     finally:
         if should_close:
