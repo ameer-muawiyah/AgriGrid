@@ -122,12 +122,12 @@ The following must not be built in Increment 3:
 3. **Truck temperature hardware telemetry.** No devices, no sensors, no IoT ingestion. Readings are manual entries by the transporter (self-reported; see risk RSK-INC3-04).
 4. **Real-money payment gateways.** Escrow remains simulated (Inc-2 boundary, unchanged).
 5. **Dispute resolution workflow.** Dispute flagging stays record-only (Inc-2 boundary). One extension only: dispute is allowed from `Delivered` as well as `Escrow_Funded` (FR-ORD-012), because a buyer must be able to flag damaged goods after delivery; adjudication remains Increment 4.
-6. **Agronomist and Compliance Officer activation.** Their placeholders and 403s are untouched.
+6. **Agronomist activation (and Compliance Officer beyond transporter verification).** Revised by Amendment A1 (D-INC3-02, 2026-12-05): the **Compliance Officer is activated for transporter verification only**; the Agronomist remains out of scope with its placeholder and 403s untouched.
 7. **Route optimisation, distance, or ETA computation.** Warehouse GPS is recorded and displayed; no routing math is built. (GPS becomes the anchor for a future routing increment.)
 8. **AI features.** The Forecast Explainer is untouched. No new AI scope in this increment.
 
 ### 2.3 New Requirements Summary
-15 new functional requirements (no new non-functional requirements — existing NFR targets apply unchanged; see §10.1):
+15 original Increment 3 functional requirements plus 7 functional requirements added by Amendment A1 (D-INC3-02, §10) = **22 new functional requirements** (no new non-functional requirements — existing NFR targets apply unchanged; see §10.1):
 
 | Family | IDs | Count | Area |
 |---|---|---|---|
@@ -136,9 +136,10 @@ The following must not be built in Increment 3:
 | FR-CCL | FR-CCL-001 – FR-CCL-003 | 3 | Cold-chain monitoring |
 | FR-TEL | FR-TEL-006 | 1 | Telemetry label fix (a) |
 | FR-BYR | FR-BYR-007 | 1 | Buyer map picker |
-| FR-CCH | FR-CCH-006 | 0 committed, 1 conditional | Cache-only-live fix (b) — only if Phase 0 approves |
+| FR-TRN | FR-TRN-001 – FR-TRN-007 | 7 | Transporter onboarding & verification (Amendment A1) |
+| FR-CCH | FR-CCH-006 | 0 committed | Cache-only-live fix (b) — formally rejected in Phase 0 |
 
-**Requirements totals after Increment 3:** 154 + 15 = **169** (131 + 15 = 146 functional, 23 non-functional). If Phase 0 approves FR-CCH-006, the total becomes **170**.
+**Requirements totals after Increment 3 (including Amendment A1):** 154 + 15 + 7 = **176** (131 + 15 + 7 = **153 functional**, **23 non-functional**).
 
 Full requirement texts are in the Increment 3 SRS Addendum (Phase 0 deliverable, §9); the authoritative statements below are the plan-level summaries:
 - **FR-LOG-001** — Transporter login routes to `transporter_dashboard.html`; `GET /dashboard/transporter` no longer returns the under-construction placeholder.
@@ -423,7 +424,7 @@ All new endpoints use the established envelopes (`{"success": true, "data": ...}
 | `GET /dashboard/transporter` | Returns transporter summary instead of the placeholder | **Changed** | TC-17 transporter leg updated (§10.3). |
 
 ### 6.4 Registration & Backward-Compatibility Matrix
-No registration change. Buyer onboarding payload, validation (D-INC2-11 all-or-nothing company fields), and atomicity are untouched; the map picker is a frontend-only change to how two existing optional fields are filled.
+Registration changes for the **transporter role only**, per Amendment A1 (D-INC3-02, §5): transporters submit five required identity/vehicle fields (`full_name`, `phone`, `cnic`, `vehicle_type`, `vehicle_plate`) and enter `pending` verification status. Buyer onboarding payload, validation (D-INC2-11 all-or-nothing company fields), and atomicity are untouched (the map picker is a frontend-only change to how two existing optional fields are filled); farmer registration is unchanged.
 
 ### 6.5 Pinned Error Strings (plan-level drafts — Phase 0 contracts pin the finals)
 - `"Order is already assigned."` (claim of a claimed order — 409)
@@ -519,7 +520,7 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 - **Task 0.2: Increment 3 SRS Addendum (`Documentation/Increment_3_SRS_Addendum.md`)**
   - *Owner:* Manahil Sohail (Requirements Engineer)
   - *Deliverable:* Full requirement texts for FR-LOG-001–007, FR-ORD-010–012, FR-CCL-001–003, FR-TEL-006, FR-BYR-007 (+ FR-CCH-006 if committed), in the Inc-2 addendum's table format (ID, SHALL statement, source, verification method).
-  - *Definition of Done:* Every requirement traces to a §2.1 feature and a §10 test case; requirement count reconciles to §2.3 (169, or 170 with FR-CCH-006).
+  - *Definition of Done:* Every requirement traces to a §2.1 feature and a §10 test case; requirement count reconciles to §2.3 (169 at Phase 0; updated to 176 including Amendment A1).
 - **Task 0.3: API Contracts Delta (`Documentation/Increment_3_API_Contracts_Delta.md`)**
   - *Owner:* Iqra Fayaz (API Designer)
   - *Deliverable:* §6 of this plan written as contracts: every endpoint, request/response payload, error string, and role row, verbatim.
@@ -594,10 +595,10 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 - **Task 4.3: Telemetry Label Test (TC-TEL-05) + Contract Suite Coverage**
   - *Owner:* Muhammad Hashir (QA & DevOps)
   - *Deliverable:* `test_yield_telemetry.py` gains TC-TEL-05 (yield response carries sources + values); frontend contract suite covers the new markup with zero new cases.
-  - *Definition of Done:* Suite passes 12/12; gate total **139/139** via `run_gate.py` only.
+  - *Definition of Done:* Suite passes 12/12; gate total **148/148** via `run_gate.py` only (incorporating Phase 5's `TC-TRN-01–09` per Amendment A1).
 - **Task 4.4: Master V-Model Integration Sign-Off**
   - *Owner:* Ameer Muawiyah (Scrum Master) & Muhammad Hashir (QA Lead)
-  - *Definition of Done:* Full gate 139/139; live end-to-end demo (§10.4); sign off `INCREMENT_3_INTEGRATION_REPORT.md`.
+  - *Definition of Done:* Full gate **148/148** (147/147 after Phase 5, 148/148 after Phase 4); live end-to-end demo (§10.4); sign off `INCREMENT_3_INTEGRATION_REPORT.md`.
 
 ---
 
@@ -634,7 +635,7 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 3. **`backend/test_yield_telemetry.py` (extended — +1 test, TC-TEL-05):**
    - TC-TEL-05 — Yield response carries `weather_source`, `soil_source`, and the four telemetry values the forecast used; values match the fixture values in offline mode; formula outputs unchanged (TC-YLD-01 benchmark still 18,367.65 kg / 88%).
 4. **`backend/test_frontend_contract.py` (no new cases):** existing TC-F3/TC-F4 cross-checks cover the transporter console, the breach badges, and the map picker markup automatically. Any undefined class or ID fails the suite.
-5. **`backend/run_gate.py`:** SUITES gains `("test_logistics.py", 11)` and `("test_coldchain.py", 7)`; `test_yield_telemetry.py` count 11 → 12. Gate total: **120 + 19 = 139** (FR-CCH-006 rejected in Phase 0).
+5. **`backend/run_gate.py`:** SUITES gains `("test_logistics.py", 11)`, `("test_coldchain.py", 7)`, and (per Amendment A1 Phase 5) `("test_transporter_verification.py", 9)`; `test_yield_telemetry.py` count 11 → 12. Phase 5 gate: **138 + 9 = 147**; Increment 3 final gate after Phase 4: **120 + 19 + 9 = 148** (FR-CCH-006 rejected in Phase 0).
 
 ### 10.3 Required Updates to Existing Tests (not new cases)
 - **`backend/test_auth.py`, TC-17:** the transporter leg changes — `GET /dashboard/transporter` with a transporter token must now return 200 with a real summary, not `"under construction"`. Buyer, agronomist, and compliance legs are unchanged.
@@ -683,22 +684,183 @@ Increment 3 intentionally leaves hooks for future increments without building th
 - **What this forbids:** no scheduler, no background job, no timer, no `auto_timeout` trigger call, no code path that releases escrow without a buyer confirmation. TC-LOG-11 enforces the absence by grep.
 - **What this does not forbid:** computing and storing `auto_release_at` (already the Inc-2 behaviour); displaying it.
 
-### 13.2 Status: DECIDED — Owner adopted all recommendations on 2026-12-05
-The owner answered "do the recommended" on 2026-12-05: every recommendation below is adopted as the decision. Builders must not re-litigate these; the "If the owner decides otherwise" column is retained only as the record of what was considered and set aside.
+#### Decision D-INC3-02: Transporter Onboarding & Verification (Amendment A1)
+- **Status:** **APPROVED by the owner (Ameer Muawiyah, Scrum Master) — 2026-12-05.**
+- **Decision:** Transporters register through the product with identity and vehicle details (`full_name`, `phone`, `cnic`, `vehicle_type`, `vehicle_plate`) and are verified by a Compliance Officer (`officer_review`) before claiming delivery jobs (`verification_status == 'verified'`). Compliance Officer role is activated for transporter verification only; Agronomist stays out of scope. Verification outcomes flow through `verification_service.py` as status + method so a future phone-OTP swap changes only the decision step. Planning standard from this decision forward: production-ready, real-world scenarios in mind — not demo-scoped. Supersedes the minimal transporter profile recommendation in §13.2 Q3.
 
-**Decisions recorded:** Q1 claim model; Q2 flag only; Q3 minimal profile; Q4 pickup + delivery required, mid-route optional; Q5 name only; Q6 QR out; Q7 fix (a) alone — FR-CCH-006 is formally **REJECTED** for this increment (fix (b) not adopted); Q8 registration only. Requirements total stays **169**; gate target stays **139**.
+### 13.2 Status: DECIDED — Owner adopted all recommendations on 2026-12-05
+The owner answered "do the recommended" on 2026-12-05: every recommendation below is adopted as the decision (subject to D-INC3-02 superseding Q3). Builders must not re-litigate these; the "If the owner decides otherwise" column is retained only as the record of what was considered and set aside.
+
+**Decisions recorded:** Q1 claim model; Q2 flag only; Q3 minimal profile *(superseded by D-INC3-02, Amendment A1)*; Q4 pickup + delivery required, mid-route optional; Q5 name only; Q6 QR out; Q7 fix (a) alone — FR-CCH-006 is formally **REJECTED** for this increment (fix (b) not adopted); Q8 registration only. Requirements total becomes **176** (153 functional + 23 non-functional); final gate target becomes **148** (147 after Phase 5, 148 after Phase 4).
 
 | # | Question | Plan's Recommendation | If the owner decides otherwise |
 |---|---|---|---|
 | **Q1** | **Job assignment model:** does a transporter *claim* open jobs from a board, or does the buyer/farmer *assign* a specific transporter? | **Claim model** — transporter picks from `GET /api/logistics/jobs`; no assignment UI for buyer/farmer. Simplest; no new role permissions. | Assignment model needs an assign endpoint + buyer/farmer UI + a new FR-LOG (assign) and a new TC-LOG case; Phase 2 grows by ~1 day. |
 | **Q2** | **Breach consequence:** when a reading exceeds the max temperature, is the delivery only *flagged*, or does it *block* `confirm-delivery` / auto-dispute? | **Flag only** — the buyer sees the breach warning at confirmation and decides. Blocking settlement is a money-flow change. | Blocking needs a new guard in `confirm_delivery` + a new error string + TC-LOG cases; auto-dispute needs the Inc-4 adjudication design pulled forward — do not choose this lightly. |
-| **Q3** | **Transporter profile:** minimal `transporters` table (`user_id` only) or a profile with vehicle/contact fields? | **Minimal** — `user_id` + `created_at` only (§5.2). Vehicle/contact fields deferred. | Profile fields need a registration-form change + validation + new FR-LOG text; Phase 1 grows. |
+| **Q3** | **Transporter profile:** minimal `transporters` table (`user_id` only) or a profile with vehicle/contact fields? | **Minimal** — `user_id` + `created_at` only (§5.2). Vehicle/contact fields deferred. *(**Superseded by D-INC3-02 / Amendment A1, 2026-12-05**: transporters now submit identity and vehicle fields via registration and undergo Compliance Officer verification.)* | Profile fields need a registration-form change + validation + new FR-LOG text; Phase 1 grows. |
 | **Q4** | **Temperature checkpoints:** pickup + delivery required, mid-route optional — or a fixed number of required readings? | **Pickup + delivery required, mid-route optional.** The `delivery` checkpoint reading is required before `deliver` succeeds. | A fixed count (e.g. 3 readings) needs the count enforced in the deliver guard + a TC-CCL case. |
 | **Q5** | **Transporter identity shown to buyer/farmer:** name only, or name + contact? | **Name only** (username) on the order detail. No phone number is collected from transporters in this increment. | Contact display needs a transporter contact field (ties to Q3). |
 | **Q6** | **QR handshake:** in or out for this increment? | **Out** — custody transfer is a console action by the assigned transporter. QR stays deferred (Inc-2 §2.2). | In needs a QR library, a scan flow, and camera handling — a different increment's worth of scope; say so explicitly. |
-| **Q7** | **Telemetry fix (b):** if Phase 0 finds the contract amendable, adopt fix (b) as well, or is fix (a) alone enough? | **Phase 0 decides with evidence; owner ratifies.** The plan's default is (a) alone. | Adopting (b) adds the §9 Task 4.1 amendments and one TC-CCH case update; gate becomes 139. |
+| **Q7** | **Telemetry fix (b):** if Phase 0 finds the contract amendable, adopt fix (b) as well, or is fix (a) alone enough? | **Phase 0 decides with evidence; owner ratifies.** The plan's default is (a) alone. | Adopting (b) adds the §9 Task 4.1 amendments and one TC-CCH case update; gate becomes 140. |
 | **Q8** | **Map picker placement:** registration form only, or also buyer profile editing later? | **Registration only** in Increment 3. There is no buyer profile-edit page today; building one is out of scope. | Profile editing is a separate feature (new page + endpoint + FR-BYR); do not fold it in silently. |
 
 ---
 *End of Master Architecture & Execution Plan for Increment 3 (v1.0 APPROVED).*
 **Status:** APPROVED 2026-12-05 — §13.1 (already decided) and §13.2 (all recommendations adopted) signed by the owner. Phase 0 may start; no code is written before Phase 0 completes.
+
+---
+
+## Amendment A1 — Transporter Onboarding & Verification (D-INC3-02, 2026-12-05)
+### Status: APPROVED by the owner (Ameer Muawiyah, Scrum Master) — 2026-12-05
+### Decision: D-INC3-02
+
+This amendment adds transporter onboarding and verification to Increment 3. It is part of the plan from the moment it lands in the repo; where it conflicts with the plan body, this amendment wins.
+
+---
+
+### 1. Why this exists
+
+The plan as approved treated transporters as actors who already exist: the registration form offered only Farmer and Buyer, the transporter profile was minimal (`user_id` + `created_at`), and the only way in was a seeded test account or a raw API call. That is a demo arrangement, not a product one. A role that real users cannot join is not a shipped feature.
+
+**Decision D-INC3-02 (owner, 2026-12-05):** transporters register through the product, submit identity and vehicle details, and are verified before they can claim work. Planning standard from this decision forward: production-ready, real-world scenarios in mind — not demo-scoped.
+
+### 2. What this supersedes
+
+- **Plan §13.2 Q3 (minimal transporter profile)** — superseded. The profile gains identity and vehicle fields (§4 below). The lazy-creation fallback in `logistics_service._get_or_create_transporter_id` stays for pre-existing accounts; such profiles are `pending` and cannot claim until verified.
+- **Plan §2.2 item 6 (Agronomist and Compliance Officer activation out of scope)** — revised. The **Compliance Officer is activated for transporter verification only**. The Agronomist remains out of scope, untouched.
+- **Plan §6.4 ("No registration change")** — revised for the transporter role only. Buyer onboarding (payload, D-INC2-11 validation, atomicity) is unchanged; farmer registration is unchanged.
+
+### 3. The verification method — officer review now, OTP-ready by construction
+
+Verification is performed by a **compliance officer reviewing the submitted details** (approve / reject with a reason). This method is chosen deliberately:
+
+- It works **fully offline** — no SMS provider, no external service, no internet — so it can be demonstrated anywhere, including the university presentation.
+- It is a real verification: a named human checks identity and vehicle details before a stranger takes custody of a farmer's crop and an escrow-backed delivery.
+
+**The OTP seam (binding design rule):** phone-OTP is the expected production upgrade, and the structure must make that swap small. Therefore:
+
+1. Verification outcomes are recorded through one service (`verification_service.py`) as a **status** (`pending` / `verified` / `rejected`) plus **method** (`verification_method` — `officer_review` now; a future OTP provider writes its own method name), decision time, and decider.
+2. **Enforcement reads the status only.** The claim gate checks `verification_status == 'verified'` and nothing else — never the method, never the decider. The transporter console likewise renders from the status.
+3. A future OTP flow therefore changes only the *decision step* (who/what sets the status) — registration, the data model, the claim gate, and the console do not change.
+
+No OTP is built in this increment. No document upload is built either: the officer reviews the submitted details as recorded; file uploads are a future hardening step, noted here so nobody mistakes the current review for document verification.
+
+### 4. Data model — migration 006
+
+New file `backend/database/migrations/006_transporter_verification.sql` (executed against a scratch database through the real `migrate.py` path before this amendment was written — applies cleanly, schema version 6, `foreign_key_check` clean, existing rows default to `pending`, duplicate CNIC blocked, CHECK and FK enforced):
+
+```sql
+ALTER TABLE transporters ADD COLUMN full_name TEXT;
+ALTER TABLE transporters ADD COLUMN phone TEXT;
+ALTER TABLE transporters ADD COLUMN cnic TEXT;
+ALTER TABLE transporters ADD COLUMN vehicle_type TEXT;
+ALTER TABLE transporters ADD COLUMN vehicle_plate TEXT;
+ALTER TABLE transporters ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (verification_status IN ('pending', 'verified', 'rejected'));
+ALTER TABLE transporters ADD COLUMN verification_method TEXT;
+ALTER TABLE transporters ADD COLUMN verified_at TEXT;
+ALTER TABLE transporters ADD COLUMN verified_by INTEGER REFERENCES users(id) ON DELETE RESTRICT;
+ALTER TABLE transporters ADD COLUMN rejection_reason TEXT;
+CREATE UNIQUE INDEX idx_transporters_cnic ON transporters(cnic);
+CREATE UNIQUE INDEX idx_transporters_phone ON transporters(phone);
+```
+
+(`ADD COLUMN` with a constant default and a CHECK the default satisfies is legal SQLite — verified by execution, unlike the Increment 2 `ADD COLUMN … UNIQUE` trap. NULL CNIC/phone values coexist under the unique indexes, so pre-existing profiles are unaffected.)
+
+### 5. Registration — `POST /api/auth/register`, `role = "transporter"`
+
+Mirrors the buyer pattern (route validates, service persists atomically).
+
+**Fields — all required, all-or-nothing** (any missing/empty → 400):
+`"Transporter name, phone, CNIC, vehicle type, and plate number are required."`
+
+| Field | Rule | Stored as |
+|---|---|---|
+| `full_name` | 3–100 chars | trimmed |
+| `phone` | spaces/dashes stripped; `03XXXXXXXXX` (11 digits) or `+923XXXXXXXXX` | normalized 11-digit `03…` form |
+| `cnic` | 13 digits, or dashed `XXXXX-XXXXXXX-X` | normalized 13 digits |
+| `vehicle_type` | one of `Truck`, `Pickup`, `Van`, `Tractor Trolley`, `Other` | as given |
+| `vehicle_plate` | 3–12 chars: letters, digits, dash, space | trimmed, uppercased |
+
+Any format failure → 400 `"Invalid transporter details."`
+
+**Uniqueness** (checked inside the service transaction): normalized CNIC already present → 409 `"CNIC is already registered."`; normalized phone already present → 409 `"Phone number is already registered."`; username duplicate keeps the existing 409 `"Username already exists."`
+
+**Success** → 201, profile created with `verification_status = 'pending'`:
+```json
+{ "success": true,
+  "message": "Transporter registration successful. Your account is pending verification.",
+  "user": { "user_id": …, "username": …, "role": "transporter",
+            "farmer_id": null, "buyer_id": null,
+            "transporter_id": …, "verification_status": "pending" } }
+```
+
+### 6. Verification service and compliance endpoints
+
+**New module `backend/services/verification_service.py`** owns the transporter profile lifecycle:
+
+- `create_transporter_account(conn, username, password_hash, email, full_name, phone, cnic, vehicle_type, vehicle_plate)` — atomic user + profile insert; pre-checks username/CNIC/phone and raises a typed 409 error carrying the pinned strings above.
+- `list_verifications(conn, status=None)` — profiles joined to usernames; pending first, then newest.
+- `approve_transporter(conn, transporter_id, officer_user_id)` — only from `pending` (else 409 `"Transporter is not pending verification."`); sets status `verified`, `verification_method = 'officer_review'`, `verified_by`, `verified_at`, clears `rejection_reason`.
+- `reject_transporter(conn, transporter_id, officer_user_id, reason)` — reason required (empty → 400 `"A rejection reason is required."`); same 409 from non-pending; sets status `rejected`, method, decider, time, and the reason.
+- `get_compliance_summary(conn)` — `{ pending_count, verified_count, rejected_count }`.
+- `get_transporter_verification(conn, user_id)` — `{ verification_status, rejection_reason }` for the console banner.
+
+**New blueprint `backend/compliance.py`** (registered in `app.py` by the same importlib pattern as `logistics_bp` / `ai_bp`, prefix `/api/compliance`):
+
+- `GET /api/compliance/verifications?status=pending|verified|rejected` (no param = all) — compliance_officer only (other roles 403, anonymous 401). Data: list of `{ transporter_id, user_id, username, full_name, phone, cnic, vehicle_type, vehicle_plate, verification_status, verification_method, verified_at, rejection_reason, created_at }`.
+- `POST /api/compliance/verifications/<transporter_id>/approve` — officer only; 200 with the updated profile; unknown id → 404 `"Transporter not found."`
+- `POST /api/compliance/verifications/<transporter_id>/reject` — body `{ "reason": "…" }`; officer only; 200 updated profile; 400 missing reason; 404 unknown id.
+- `GET /dashboard/compliance` (in `app.py`, replacing the compliance placeholder; the placeholder loop loses `"compliance"`) — officer only; data = the summary counts.
+
+### 7. Enforcement — the claim gate
+
+In `logistics_service.claim_job`, the transporter is resolved and their status checked **first**, before the order lookups:
+
+- `pending` → 403 `"Your transporter account is pending verification."`
+- `rejected` → 403 `"Your transporter verification was rejected."`
+
+(New typed error in `logistics_service.py`, following the existing `LogisticsError` pattern.) Verified transporters see no change: the 409 already-assigned race behavior and every other claim rule are untouched. Pickup and deliver are **not** gated — status never moves backward, so a transporter holding a job is verified by construction. `escrow_service.py` is untouched; D-INC3-01 stands.
+
+`get_transporter_dashboard_summary` gains two additive keys — `verification_status`, `rejection_reason` — with all existing keys and types unchanged (TC-17 must stay green).
+
+### 8. Seeds (`backend/database/init_db.py`)
+
+- New seed user: `compliance_officer` / `CompliancePass1` / role `compliance_officer` / `compliance@agrigrid.pk`.
+- The seeded transporter profile is completed and verified (idempotent — only filled while its `cnic IS NULL`, so re-running init never overwrites a real decision): full_name `Ali Khan`, phone `03001234567`, cnic `3520212345671`, vehicle_type `Truck`, vehicle_plate `LEA-1234`, status `verified`, method `officer_review`, `verified_by` NULL (seeded, not officer-decided).
+
+### 9. Frontend
+
+- **Registration form** (`frontend/index.html`, `frontend/js/auth.js`): `Transporter` option in `#regRole`; new `#transporterFields` section mirroring `#buyerFields` (inputs `regFullName`, `regPhone`, `regCnic`, `regVehicleType` select with the five pinned types, `regVehiclePlate`). The role switcher and the submit handler gain the transporter branch in the existing style (client-side required check with the existing alert pattern; server stays the source of truth). On success the server's pending-verification message is shown. Login routing gains `compliance_officer` → `compliance_dashboard.html`. The sign-in colonnade's Transporter and Compliance Officer cards stop presenting as future/unavailable; the Agronomist card is unchanged.
+- **Transporter console** (`frontend/transporter_dashboard.html`, `frontend/js/transporter.js`): a status banner driven by the dashboard summary's new keys. Pending → "Your account is pending verification. You can browse jobs, but claiming is enabled once a compliance officer verifies your details." Rejected → the banner shows the recorded reason. Verified → no banner. No client-side claim block is invented — the API 403 surfaces through the existing toast, as with every other claim error.
+- **Compliance console** (NEW `frontend/compliance_dashboard.html` + `frontend/js/compliance.js`): follows the transporter console pattern (auth guard, anti-FOUC guard, role check). Summary counts, then the verifications table (username, name, phone, CNIC, vehicle, plate, status, submitted date) with Approve / Reject on pending rows. Reject collects the reason through the existing modal system with a text input — never `prompt()`. Actions call the compliance endpoints and refresh; feedback via the existing toast system.
+
+### 10. Requirements added (new family FR-TRN)
+
+- **FR-TRN-001** — The system SHALL offer Transporter as a registration role, requiring full name, phone, CNIC, vehicle type, and plate number, all-or-nothing.
+- **FR-TRN-002** — The system SHALL validate transporter field formats and SHALL reject a registration whose CNIC or phone is already registered.
+- **FR-TRN-003** — A newly registered transporter SHALL hold `pending` verification status with the submitted profile stored, until a verification decision is recorded.
+- **FR-TRN-004** — A compliance officer SHALL be able to list transporter profiles, filterable by verification status.
+- **FR-TRN-005** — A compliance officer SHALL be able to approve a pending transporter, or reject one with a recorded reason; each decision SHALL record the method, the decider, and the time.
+- **FR-TRN-006** — Only a verified transporter SHALL be able to claim a delivery job; a pending or rejected transporter SHALL receive a clear refusal stating their status.
+- **FR-TRN-007** — The transporter console SHALL display the transporter's verification status, including the rejection reason when rejected.
+
+Totals: 169 + 7 = **176 requirements** (153 functional + 23 non-functional). No new NFRs.
+
+### 11. Tests added — `backend/test_transporter_verification.py` (TC-TRN-01–09)
+
+- **TC-TRN-01** — Register with all fields → 201; profile stored `pending`; login succeeds.
+- **TC-TRN-02** — Missing/partial fields → 400 (pinned string); malformed CNIC → 400; malformed phone → 400; unknown vehicle_type → 400 (`"Invalid transporter details."`).
+- **TC-TRN-03** — Duplicate CNIC → 409; duplicate phone → 409 (including dashed-vs-undashed CNIC normalization).
+- **TC-TRN-04** — Pending transporter claims a funded order → 403 `"Your transporter account is pending verification."`
+- **TC-TRN-05** — Verifications list: officer 200; farmer/buyer/transporter 403; anonymous 401.
+- **TC-TRN-06** — Approve → status `verified`, method `officer_review`, `verified_by` set; the transporter then claims successfully (201).
+- **TC-TRN-07** — Reject without reason → 400; reject with reason → `rejected`; claim → 403 `"Your transporter verification was rejected."`; approve on a non-pending profile → 409.
+- **TC-TRN-08** — Seed regression: `ali_transporter` is `verified` and can claim; `compliance_officer` seed logs in with role `compliance_officer`.
+- **TC-TRN-09** — `GET /dashboard/transporter` data includes `verification_status`; `GET /dashboard/compliance` returns the three counts for the officer and 403 for other roles.
+
+Gate: 138 + 9 = **147** after this phase; Phase 4's TC-TEL-05 brings the increment final gate to **148**.
+
+### 12. Sequencing
+
+This work is numbered **Phase 5** (Phases 0–4 keep their numbers) but is **scheduled next**, before Phase 4: both touch the registration form, and this one is the user-facing gap. Phase 4 (telemetry label fix, buyer map picker, final V&V and the integration report) runs after and its V&V covers this phase too. Build order inside the phase: docs → backend → frontend (the frontend starts only after the backend is merged).
