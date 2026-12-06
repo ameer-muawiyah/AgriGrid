@@ -281,6 +281,18 @@ def seed_transporter_profiles(
         return
 
     print("\n[SEED]  Inserting transporter profiles ...")
+    has_deliveries = cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='deliveries'"
+    ).fetchone()
+    if has_deliveries:
+        cursor.execute(
+            """
+            DELETE FROM transporters
+             WHERE user_id NOT IN (SELECT id FROM users)
+               AND id NOT IN (SELECT transporter_id FROM deliveries)
+            """
+        )
+
     for username in SEED_TRANSPORTER_USERNAMES:
         uid = user_ids.get(username) if user_ids else None
         if uid is None:

@@ -30,11 +30,17 @@ const toggleLoginPasswordBtn = document.getElementById('toggleLoginPasswordBtn')
 const regRoleSelect = document.getElementById('regRole');
 const farmerFields = document.getElementById('farmerFields');
 const buyerFields = document.getElementById('buyerFields');
+const transporterFields = document.getElementById('transporterFields');
 const regCompanyNameInput = document.getElementById('regCompanyName');
 const regContactPhoneInput = document.getElementById('regContactPhone');
 const regWarehouseAddressInput = document.getElementById('regWarehouseAddress');
 const regWarehouseGpsLatInput = document.getElementById('regWarehouseGpsLat');
 const regWarehouseGpsLngInput = document.getElementById('regWarehouseGpsLng');
+const regFullNameInput = document.getElementById('regFullName');
+const regPhoneInput = document.getElementById('regPhone');
+const regCnicInput = document.getElementById('regCnic');
+const regVehicleTypeSelect = document.getElementById('regVehicleType');
+const regVehiclePlateInput = document.getElementById('regVehiclePlate');
 const regRoleIndicator = document.getElementById('regRoleIndicator');
 const regRoleBadgeText = document.getElementById('regRoleBadgeText');
 const regFarmNameInput = document.getElementById('regFarmName');
@@ -204,7 +210,7 @@ function clearAlert() {
 }
 
 function clearInputErrors() {
-  document.querySelectorAll('.field input').forEach(input => {
+  document.querySelectorAll('.field input, .field select').forEach(input => {
     input.classList.remove('has-error');
   });
 }
@@ -315,6 +321,9 @@ if (loginForm) {
         } else if (role === 'transporter') {
           showAlert('Authentication verified. Loading Transporter Console...', 'success');
           setTimeout(() => { window.location.href = 'transporter_dashboard.html'; }, 500);
+        } else if (role === 'compliance_officer') {
+          showAlert('Authentication verified. Loading Compliance Console...', 'success');
+          setTimeout(() => { window.location.href = 'compliance_dashboard.html'; }, 500);
         } else {
           showAlert(`Authenticated as ${role}. Redirecting to console...`, 'success');
           setTimeout(() => { window.location.href = `dashboard.html?role=${encodeURIComponent(role)}`; }, 500);
@@ -348,11 +357,19 @@ if (regRoleSelect) {
     if (role === 'buyer') {
       if (farmerFields) farmerFields.classList.add('hidden');
       if (buyerFields) buyerFields.classList.remove('hidden');
+      if (transporterFields) transporterFields.classList.add('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Buyer Account';
       if (regRoleBadgeText) regRoleBadgeText.textContent = 'Buyer account';
+    } else if (role === 'transporter') {
+      if (farmerFields) farmerFields.classList.add('hidden');
+      if (buyerFields) buyerFields.classList.add('hidden');
+      if (transporterFields) transporterFields.classList.remove('hidden');
+      if (registerBtnText) registerBtnText.textContent = 'Create Transporter Account';
+      if (regRoleBadgeText) regRoleBadgeText.textContent = 'Transporter account';
     } else {
       if (farmerFields) farmerFields.classList.remove('hidden');
       if (buyerFields) buyerFields.classList.add('hidden');
+      if (transporterFields) transporterFields.classList.add('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Farmer Account';
       if (regRoleBadgeText) regRoleBadgeText.textContent = 'Farmer account';
     }
@@ -430,6 +447,28 @@ if (registerForm) {
         }
         payload.warehouse_gps_longitude = parsedLng;
       }
+    } else if (selectedRole === 'transporter') {
+      const fullName = regFullNameInput ? regFullNameInput.value.trim() : '';
+      const phone = regPhoneInput ? regPhoneInput.value.trim() : '';
+      const cnic = regCnicInput ? regCnicInput.value.trim() : '';
+      const vehicleType = regVehicleTypeSelect ? regVehicleTypeSelect.value.trim() : '';
+      const vehiclePlate = regVehiclePlateInput ? regVehiclePlateInput.value.trim() : '';
+
+      if (!fullName || !phone || !cnic || !vehicleType || !vehiclePlate) {
+        showAlert('Transporter name, phone, CNIC, vehicle type, and plate number are required.', 'error');
+        if (!fullName && regFullNameInput) regFullNameInput.classList.add('has-error');
+        if (!phone && regPhoneInput) regPhoneInput.classList.add('has-error');
+        if (!cnic && regCnicInput) regCnicInput.classList.add('has-error');
+        if (!vehicleType && regVehicleTypeSelect) regVehicleTypeSelect.classList.add('has-error');
+        if (!vehiclePlate && regVehiclePlateInput) regVehiclePlateInput.classList.add('has-error');
+        return;
+      }
+
+      payload.full_name = fullName;
+      payload.phone = phone;
+      payload.cnic = cnic;
+      payload.vehicle_type = vehicleType;
+      payload.vehicle_plate = vehiclePlate;
     }
 
     // Common validations: username
@@ -455,8 +494,12 @@ if (registerForm) {
       return;
     }
 
-    const loadingLabel = selectedRole === 'buyer' ? 'Registering Buyer...' : 'Registering Farm...';
-    const defaultLabel = selectedRole === 'buyer' ? 'Create Buyer Account' : 'Create Farmer Account';
+    const loadingLabel = selectedRole === 'buyer'
+      ? 'Registering Buyer...'
+      : (selectedRole === 'transporter' ? 'Registering Transporter...' : 'Registering Farm...');
+    const defaultLabel = selectedRole === 'buyer'
+      ? 'Create Buyer Account'
+      : (selectedRole === 'transporter' ? 'Create Transporter Account' : 'Create Farmer Account');
     setButtonLoading(registerSubmitBtn, registerBtnText, registerSpinner, true, loadingLabel, defaultLabel);
 
     try {
@@ -480,6 +523,7 @@ if (registerForm) {
         registerForm.reset();
         if (farmerFields) farmerFields.classList.remove('hidden');
         if (buyerFields) buyerFields.classList.add('hidden');
+        if (transporterFields) transporterFields.classList.add('hidden');
         if (regRoleSelect) regRoleSelect.value = 'farmer';
         if (registerBtnText) registerBtnText.textContent = 'Create Farmer Account';
         if (regRoleBadgeText) regRoleBadgeText.textContent = 'Farmer account';

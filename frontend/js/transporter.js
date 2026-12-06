@@ -51,6 +51,9 @@ const userAvatar = document.getElementById('userAvatar');
 const logoutBtn = document.getElementById('logoutBtn');
 const refreshConsoleBtn = document.getElementById('refreshConsoleBtn');
 const toastContainer = document.getElementById('toastContainer');
+const verificationBanner = document.getElementById('verificationBanner');
+const verificationBannerBadge = document.getElementById('verificationBannerBadge');
+const verificationBannerText = document.getElementById('verificationBannerText');
 
 // Metric Cards
 const statOpenJobs = document.getElementById('statOpenJobs');
@@ -301,6 +304,36 @@ function initProfileHeader() {
   if (userAvatar) userAvatar.textContent = username.charAt(0).toUpperCase();
 }
 
+function renderVerificationBanner(verificationStatus, rejectionReason) {
+  if (!verificationBanner || !verificationBannerText) return;
+
+  if (verificationStatus === 'pending') {
+    verificationBanner.style.background = 'var(--gold-soft)';
+    verificationBanner.style.borderColor = 'var(--gold)';
+    verificationBanner.style.color = 'var(--ink)';
+    if (verificationBannerBadge) {
+      verificationBannerBadge.className = 'status escrow-funded';
+      verificationBannerBadge.textContent = 'Pending Verification';
+    }
+    verificationBannerText.textContent = 'Your account is pending verification. You can browse jobs, but claiming is enabled once a compliance officer verifies your details.';
+    verificationBanner.classList.remove('hidden');
+  } else if (verificationStatus === 'rejected') {
+    verificationBanner.style.background = '';
+    verificationBanner.style.borderColor = '';
+    verificationBanner.style.color = '';
+    if (verificationBannerBadge) {
+      verificationBannerBadge.className = 'status disputed';
+      verificationBannerBadge.textContent = 'Verification Rejected';
+    }
+    const reasonSuffix = rejectionReason ? ` Reason: ${rejectionReason}` : '';
+    verificationBannerText.textContent = `Your transporter verification was rejected.${reasonSuffix}`;
+    verificationBanner.classList.remove('hidden');
+  } else {
+    verificationBannerText.textContent = '';
+    verificationBanner.classList.add('hidden');
+  }
+}
+
 async function fetchStatusTotal(status) {
   const resp = await fetch(`${API_BASE_URL}/logistics/assigned?status=${encodeURIComponent(status)}&page=1&limit=1`, {
     method: 'GET',
@@ -315,7 +348,34 @@ async function fetchStatusTotal(status) {
 }
 
 async function fetchDashboardSummary() {
+  let summaryFromDashboard = null;
   try {
+    const dashResp = await fetch(`${BASE_ORIGIN}/dashboard/transporter`, {
+      method: 'GET',
+      headers: getAuthHeaders()
+    });
+    if (handleAuthFailure(dashResp.status)) return;
+    const dashData = await dashResp.json().catch(() => null);
+    if (dashResp.ok && dashData && dashData.success && dashData.data) {
+      summaryFromDashboard = dashData.data;
+      renderVerificationBanner(
+        summaryFromDashboard.verification_status,
+        summaryFromDashboard.rejection_reason
+      );
+    }
+  } catch (err) {
+    console.warn('Unable to reach /dashboard/transporter summary:', err);
+  }
+
+  try {
+    if (summaryFromDashboard) {
+      if (statOpenJobs) statOpenJobs.textContent = String(summaryFromDashboard.open_jobs_count ?? 0);
+      if (statAssigned) statAssigned.textContent = String(summaryFromDashboard.assigned_count ?? 0);
+      if (statPickedUp) statPickedUp.textContent = String(summaryFromDashboard.picked_up_count ?? 0);
+      if (statDelivered) statDelivered.textContent = String(summaryFromDashboard.delivered_count ?? 0);
+      return;
+    }
+
     const [jobsResp, assignedCnt, pickedUpCnt, deliveredCnt] = await Promise.all([
       fetch(`${API_BASE_URL}/logistics/jobs?page=1&limit=1`, {
         method: 'GET',

@@ -144,6 +144,7 @@
             <select id="regRole" name="role" required>
               <option value="farmer" selected>Farmer</option>
               <option value="buyer">Buyer</option>
+              <option value="transporter">Transporter</option>
             </select>
           </div>
 
@@ -213,6 +214,61 @@
                     placeholder="e.g. 74.3587">
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- Transporter-Specific Fields (Amendment A1 / D-INC3-02) -->
+          <div id="transporterFields" class="hidden">
+            <div class="field">
+              <label for="regFullName">Full Name <span style="color: var(--clay);">*</span></label>
+              <input
+                type="text"
+                id="regFullName"
+                name="full_name"
+                placeholder="e.g. Ali Khan"
+                maxlength="100">
+            </div>
+
+            <div class="field">
+              <label for="regPhone">Phone Number <span style="color: var(--clay);">*</span></label>
+              <input
+                type="tel"
+                id="regPhone"
+                name="phone"
+                placeholder="e.g. 0300-1234567"
+                maxlength="20">
+            </div>
+
+            <div class="field">
+              <label for="regCnic">CNIC <span style="color: var(--clay);">*</span></label>
+              <input
+                type="text"
+                id="regCnic"
+                name="cnic"
+                placeholder="e.g. 35202-1234567-1"
+                maxlength="15">
+            </div>
+
+            <div class="field">
+              <label for="regVehicleType">Vehicle Type <span style="color: var(--clay);">*</span></label>
+              <select id="regVehicleType" name="vehicle_type">
+                <option value="" selected disabled>Select vehicle type</option>
+                <option value="Truck">Truck</option>
+                <option value="Pickup">Pickup</option>
+                <option value="Van">Van</option>
+                <option value="Tractor Trolley">Tractor Trolley</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="regVehiclePlate">Vehicle Plate Number <span style="color: var(--clay);">*</span></label>
+              <input
+                type="text"
+                id="regVehiclePlate"
+                name="vehicle_plate"
+                placeholder="e.g. LEA-1234"
+                maxlength="12">
             </div>
           </div>
 
@@ -305,12 +361,12 @@
             <p>Trade</p>
             <span class="go">Available</span>
           </div>
-          <!-- Role 3: Transporter (Future) -->
-          <div class="role-arch future" title="Available in Increment 3">
+          <!-- Role 3: Transporter (Active with Compliance Verification) -->
+          <div class="role-arch" style="border-color: var(--clay);">
             <span class="glyph" aria-hidden="true">🚛</span>
             <h5>Transporter</h5>
-            <p>Fleet</p>
-            <span class="go">Increment 3</span>
+            <p>Open Registration (Verified)</p>
+            <span class="go">Available</span>
           </div>
           <!-- Role 4: Agronomist (Future) -->
           <div class="role-arch future" title="Available in Increment 3">
@@ -319,12 +375,12 @@
             <p>Advisory</p>
             <span class="go">Increment 3</span>
           </div>
-          <!-- Role 5: Compliance Officer (Future) -->
-          <div class="role-arch future" title="Available in Increment 3">
+          <!-- Role 5: Compliance Officer (Active for Transporter Verification) -->
+          <div class="role-arch" style="border-color: var(--clay);">
             <span class="glyph" aria-hidden="true">🛡️</span>
             <h5>Compliance</h5>
-            <p>Audit</p>
-            <span class="go">Increment 3</span>
+            <p>Verification Console</p>
+            <span class="go">Active</span>
           </div>
         </div>
       </div>

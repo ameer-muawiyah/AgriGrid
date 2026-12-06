@@ -1012,6 +1012,7 @@ Lists transporter verification profiles joined to `users.username`, ordered `pen
       "verification_status": "pending",
       "verification_method": null,
       "verified_at": null,
+      "verified_by": null,
       "rejection_reason": null,
       "created_at": "2026-12-05T15:00:00Z"
     }
@@ -1059,6 +1060,7 @@ Transitions a `'pending'` transporter profile to `'verified'`, recording `verifi
     "verification_status": "verified",
     "verification_method": "officer_review",
     "verified_at": "2026-12-05T15:10:00Z",
+    "verified_by": 9,
     "rejection_reason": null,
     "created_at": "2026-12-05T15:00:00Z"
   }
@@ -1113,6 +1115,7 @@ Transitions a `'pending'` transporter profile to `'rejected'`, recording `verifi
     "verification_status": "rejected",
     "verification_method": "officer_review",
     "verified_at": "2026-12-05T15:12:00Z",
+    "verified_by": 9,
     "rejection_reason": "CNIC and plate mismatch against vehicle registration.",
     "created_at": "2026-12-05T15:00:00Z"
   }

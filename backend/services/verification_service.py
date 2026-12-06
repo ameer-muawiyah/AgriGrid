@@ -93,6 +93,7 @@ _PROFILE_SELECT_SQL = """
            t.verification_status,
            t.verification_method,
            t.verified_at,
+           t.verified_by,
            t.rejection_reason,
            t.created_at
       FROM transporters t
@@ -114,6 +115,9 @@ def _serialize_profile(row: sqlite3.Row) -> dict[str, Any]:
         "verification_status": row["verification_status"],
         "verification_method": row["verification_method"],
         "verified_at": row["verified_at"],
+        "verified_by": (
+            int(row["verified_by"]) if row["verified_by"] is not None else None
+        ),
         "rejection_reason": row["rejection_reason"],
         "created_at": row["created_at"],
     }
