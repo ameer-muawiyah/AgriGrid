@@ -358,6 +358,12 @@ def _register_auth_routes(app: Flask, get_db) -> None:
                 "error": "Invalid role. Must be one of: farmer, buyer, transporter, agronomist, compliance_officer.",
             }), 400
 
+        if role in ("compliance_officer", "agronomist"):
+            return jsonify({
+                "success": False,
+                "error": "This role is provisioned by the platform operator and cannot be self-registered.",
+            }), 400
+
         # Farmer-specific: farm_name is mandatory
         if role == "farmer" and not farm_name:
             return jsonify({

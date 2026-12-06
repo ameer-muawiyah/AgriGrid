@@ -63,6 +63,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app import create_app  # noqa: E402
+from auth import hash_password  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server configuration
@@ -595,10 +596,15 @@ def _deliver_order_via_logistics(order_id: int) -> None:
     global _transporter_token
     if not _transporter_token:
         comp_user = f"comp_escrow_{RUN_TIMESTAMP}"
-        requests.post(
-            f"{API_BASE_URL}/auth/register",
-            json={"username": comp_user, "password": "CompPass1!", "role": "compliance_officer"},
-        )
+        conn = _get_db_conn()
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, 'compliance_officer')",
+                (comp_user, hash_password("CompPass1!")),
+            )
+            conn.commit()
+        finally:
+            conn.close()
         comp_tok = requests.post(
             f"{API_BASE_URL}/auth/login",
             json={"username": comp_user, "password": "CompPass1!"},

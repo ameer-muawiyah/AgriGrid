@@ -39,6 +39,7 @@ Usage
 
 import sys
 import os
+import sqlite3
 import time
 import threading
 from datetime import datetime, timezone, timedelta
@@ -52,6 +53,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 
 from app import create_app  # noqa: E402
+from auth import hash_password  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server Configuration
@@ -385,18 +387,37 @@ def tc17_role_placeholder_dashboards():
         )
     )
 
-    # 3. Agronomist
+    # 3. Agronomist (operator-provisioned directly in DB, then logged in via API)
     u_agro = f"test_agro_{RUN_ID}"
-    requests.post(f"{BASE_URL}/api/auth/register", json={"username": u_agro, "password": "AgroPass1A", "role": "agronomist"})
+    _db_path = os.environ.get("AGRIGRID_DB_PATH", os.path.join(SCRIPT_DIR, "database", "agrigrid.db"))
+    _op_conn = sqlite3.connect(_db_path)
+    try:
+        _op_conn.execute("PRAGMA foreign_keys = ON;")
+        _op_conn.execute(
+            "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            (u_agro, hash_password("AgroPass1A"), "agronomist"),
+        )
+        _op_conn.commit()
+    finally:
+        _op_conn.close()
     r_al = requests.post(f"{BASE_URL}/api/auth/login", json={"username": u_agro, "password": "AgroPass1A"})
     a_tok = r_al.json().get("token", "")
     r_agro = requests.get(f"{BASE_URL}/dashboard/agronomist", headers=auth_header(a_tok))
     a_body = r_agro.json()
     ok_agro = r_agro.status_code == 200 and "under construction" in a_body.get("message", "").lower()
 
-    # 4. Compliance Officer (Increment 3 Amendment A1 active summary)
+    # 4. Compliance Officer (Increment 3 Amendment A1 active summary; operator-provisioned)
     u_comp = f"test_comp_{RUN_ID}"
-    requests.post(f"{BASE_URL}/api/auth/register", json={"username": u_comp, "password": "CompPass1A", "role": "compliance_officer"})
+    _op_conn = sqlite3.connect(_db_path)
+    try:
+        _op_conn.execute("PRAGMA foreign_keys = ON;")
+        _op_conn.execute(
+            "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            (u_comp, hash_password("CompPass1A"), "compliance_officer"),
+        )
+        _op_conn.commit()
+    finally:
+        _op_conn.close()
     r_cl = requests.post(f"{BASE_URL}/api/auth/login", json={"username": u_comp, "password": "CompPass1A"})
     c_tok = r_cl.json().get("token", "")
     r_comp = requests.get(f"{BASE_URL}/dashboard/compliance", headers=auth_header(c_tok))

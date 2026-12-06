@@ -43,6 +43,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app import create_app  # noqa: E402
+from auth import hash_password  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server configuration (isolated port 5006 — never attaches to port 5000)
@@ -148,6 +149,24 @@ _comp_token: str = ""
 _tr_seq: int = 0
 
 
+def _provision_and_login_operator(username: str, role: str, password: str = "TestPass1!") -> str:
+    """Provision an operator-managed user directly in SQLite and log in via API."""
+    conn = _get_db_conn()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+            (username, hash_password(password), role),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    r_login = requests.post(
+        f"{API_BASE_URL}/auth/login",
+        json={"username": username, "password": password},
+    )
+    return r_login.json()["token"]
+
+
 def _register_and_login(username: str, role: str, **extra) -> str:
     global _tr_seq
     payload = {"username": username, "password": "TestPass1!", "role": role, **extra}
@@ -242,7 +261,7 @@ def _bootstrap_accounts() -> None:
         conn.close()
 
     global _comp_token
-    _comp_token = _register_and_login(f"ccl_comp_{RUN_TS}", "compliance_officer")
+    _comp_token = _provision_and_login_operator(f"ccl_comp_{RUN_TS}", "compliance_officer")
     _trans_a_token = _register_and_login(f"ccl_trans_a_{RUN_TS}", "transporter")
     _trans_b_token = _register_and_login(f"ccl_trans_b_{RUN_TS}", "transporter")
     _other_buyer_token = _register_and_login(
@@ -252,7 +271,7 @@ def _bootstrap_accounts() -> None:
         contact_phone="+92-300-5554433",
         warehouse_address="Cold Storage Hub, Faisalabad",
     )
-    _agro_token = _register_and_login(f"ccl_agro_{RUN_TS}", "agronomist")
+    _agro_token = _provision_and_login_operator(f"ccl_agro_{RUN_TS}", "agronomist")
 
 
 # ---------------------------------------------------------------------------

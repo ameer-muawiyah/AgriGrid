@@ -49,6 +49,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app import create_app  # noqa: E402
+from auth import hash_password  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server configuration (isolated port 5006 — never attaches to port 5000)
@@ -255,7 +256,20 @@ def _bootstrap_accounts() -> None:
         conn.close()
 
     global _comp_token
-    _comp_token, _ = _register_and_login(f"log_comp_{RUN_TS}", "compliance_officer")
+    comp_user = f"log_comp_{RUN_TS}"
+    conn = _get_db_conn()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, 'compliance_officer')",
+            (comp_user, hash_password("TestPass1!")),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    _comp_token = requests.post(
+        f"{API_BASE_URL}/auth/login",
+        json={"username": comp_user, "password": "TestPass1!"},
+    ).json()["token"]
     _trans_a_token, _trans_a_uid = _register_and_login(f"log_trans_a_{RUN_TS}", "transporter")
     _trans_b_token, _trans_b_uid = _register_and_login(f"log_trans_b_{RUN_TS}", "transporter")
     _other_buyer_token, _ = _register_and_login(

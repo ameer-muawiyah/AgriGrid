@@ -44,6 +44,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from app import create_app  # noqa: E402
+from auth import hash_password  # noqa: E402
 from database import init_db  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -208,10 +209,15 @@ def _bootstrap_accounts() -> None:
         conn.close()
 
     off_user = f"trn_officer_{RUN_TS}"
-    requests.post(
-        f"{API_BASE_URL}/auth/register",
-        json={"username": off_user, "password": "OfficerPass1!", "role": "compliance_officer"},
-    )
+    conn = _get_db_conn()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO users (username, password_hash, role) VALUES (?, ?, 'compliance_officer')",
+            (off_user, hash_password("OfficerPass1!")),
+        )
+        conn.commit()
+    finally:
+        conn.close()
     r_login = requests.post(
         f"{API_BASE_URL}/auth/login",
         json={"username": off_user, "password": "OfficerPass1!"},
@@ -324,11 +330,27 @@ def tc_trn_02_validation_failures() -> None:
         for p in bad_variants
     )
 
+    op_err = "This role is provisioned by the platform operator and cannot be self-registered."
+    r_op_comp = requests.post(
+        f"{API_BASE_URL}/auth/register",
+        json={"username": f"trn_op_c_{RUN_TS}", "password": "OfficerPass1!", "role": "compliance_officer"},
+    )
+    r_op_agro = requests.post(
+        f"{API_BASE_URL}/auth/register",
+        json={"username": f"trn_op_a_{RUN_TS}", "password": "AgroPass1!", "role": "agronomist"},
+    )
+    op_ok = (
+        r_op_comp.status_code == 400
+        and r_op_comp.json().get("error") == op_err
+        and r_op_agro.status_code == 400
+        and r_op_agro.json().get("error") == op_err
+    )
+
     _check(
         "TC-TRN-02",
-        "Partial fields & malformed CNIC/phone/vehicle_type rejected with exact 400 strings",
-        missing_ok and fmt_ok,
-        f"missing={r_missing.status_code} fmt_ok={fmt_ok}",
+        "Partial fields, malformed CNIC/phone/vehicle_type, and operator roles rejected with exact 400 strings",
+        missing_ok and fmt_ok and op_ok,
+        f"missing={r_missing.status_code} fmt_ok={fmt_ok} op_ok={op_ok}",
     )
 
 
