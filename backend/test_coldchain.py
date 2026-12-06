@@ -144,11 +144,27 @@ def _ensure_server_running() -> None:
     print(f"[BOOT] Server ready at {API_BASE_URL}\n")
 
 
+_comp_token: str = ""
+_tr_seq: int = 0
+
+
 def _register_and_login(username: str, role: str, **extra) -> str:
-    requests.post(
-        f"{API_BASE_URL}/auth/register",
-        json={"username": username, "password": "TestPass1!", "role": role, **extra},
-    )
+    global _tr_seq
+    payload = {"username": username, "password": "TestPass1!", "role": role, **extra}
+    if role == "transporter":
+        _tr_seq += 1
+        payload.setdefault("full_name", f"ColdChain Driver {_tr_seq}")
+        payload.setdefault("phone", f"032{_tr_seq}{RUN_TS % 10000000:07d}")
+        payload.setdefault("cnic", f"3540{_tr_seq}{RUN_TS % 100000000:08d}")
+        payload.setdefault("vehicle_type", "Truck")
+        payload.setdefault("vehicle_plate", f"CCL-{100 + _tr_seq}")
+    r_reg = requests.post(f"{API_BASE_URL}/auth/register", json=payload)
+    if role == "transporter" and _comp_token:
+        tr_id = r_reg.json()["user"]["transporter_id"]
+        requests.post(
+            f"{API_BASE_URL}/compliance/verifications/{tr_id}/approve",
+            headers=_auth(_comp_token),
+        )
     r_login = requests.post(
         f"{API_BASE_URL}/auth/login",
         json={"username": username, "password": "TestPass1!"},
@@ -225,6 +241,8 @@ def _bootstrap_accounts() -> None:
     finally:
         conn.close()
 
+    global _comp_token
+    _comp_token = _register_and_login(f"ccl_comp_{RUN_TS}", "compliance_officer")
     _trans_a_token = _register_and_login(f"ccl_trans_a_{RUN_TS}", "transporter")
     _trans_b_token = _register_and_login(f"ccl_trans_b_{RUN_TS}", "transporter")
     _other_buyer_token = _register_and_login(

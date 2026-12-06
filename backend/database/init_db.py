@@ -21,8 +21,11 @@ Seed Accounts
   2. sara_buyer       | role: buyer           | password: BuyerPass1   (hashed)
      └─ No farmer profile — used to verify RBAC 403 rejection in Run 3.
 
-  3. ali_transporter  | role: transporter     | password: TransPass1   (hashed)
-     └─ Transporter profile row in transporters; no wallet row (D-INC3-01).
+  3. ali_transporter     | role: transporter        | password: TransPass1       (hashed)
+     └─ Verified transporter profile row in transporters; no wallet row (D-INC3-01).
+
+  4. compliance_officer  | role: compliance_officer | password: CompliancePass1  (hashed)
+     └─ Compliance Officer account for transporter verification (D-INC3-02).
 
 Execution Boundary
 ------------------
@@ -82,9 +85,10 @@ def hash_password(plaintext: str) -> str:
 # ---------------------------------------------------------------------------
 SEED_USERS = [
     # (username, plaintext_password, role, email)
-    ("tahir_farmer",    "FarmSecure1", "farmer",      "tahir@greenacres.pk"),
-    ("sara_buyer",      "BuyerPass1",  "buyer",       "sara@agrobuyer.pk"),
-    ("ali_transporter", "TransPass1",  "transporter", "ali@agrigridlogistics.pk"),
+    ("tahir_farmer",       "FarmSecure1",     "farmer",             "tahir@greenacres.pk"),
+    ("sara_buyer",         "BuyerPass1",      "buyer",              "sara@agrobuyer.pk"),
+    ("ali_transporter",    "TransPass1",      "transporter",        "ali@agrigridlogistics.pk"),
+    ("compliance_officer", "CompliancePass1", "compliance_officer", "compliance@agrigrid.pk"),
 ]
 
 SEED_TRANSPORTER_USERNAMES = ("ali_transporter",)
@@ -298,13 +302,40 @@ def seed_transporter_profiles(
                 f"        SKIP  transporters -> '{username}' profile "
                 f"(already exists, id={existing[0]})"
             )
-            continue
+        else:
+            cursor.execute("INSERT INTO transporters (user_id) VALUES (?)", (uid,))
+            print(
+                f"        INSERT transporters -> '{username}' "
+                f"(id={cursor.lastrowid}, user_id={uid})"
+            )
 
-        cursor.execute("INSERT INTO transporters (user_id) VALUES (?)", (uid,))
-        print(
-            f"        INSERT transporters -> '{username}' "
-            f"(id={cursor.lastrowid}, user_id={uid})"
-        )
+        # Amendment A1 / D-INC3-02: idempotently complete ali_transporter profile
+        # only once migration 006 columns exist and only while cnic IS NULL.
+        cols = {
+            r[1]
+            for r in cursor.execute("PRAGMA table_info(transporters)").fetchall()
+        }
+        if username == "ali_transporter" and "cnic" in cols:
+            cursor.execute(
+                """
+                UPDATE transporters
+                   SET full_name = 'Ali Khan',
+                       phone = '03001234567',
+                       cnic = '3520212345671',
+                       vehicle_type = 'Truck',
+                       vehicle_plate = 'LEA-1234',
+                       verification_status = 'verified',
+                       verification_method = 'officer_review',
+                       verified_at = COALESCE(
+                           verified_at,
+                           strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                       ),
+                       verified_by = NULL,
+                       rejection_reason = NULL
+                 WHERE user_id = ? AND cnic IS NULL
+                """,
+                (uid,),
+            )
 
 
 # ---------------------------------------------------------------------------

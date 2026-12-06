@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from services.coldchain_service import build_temperature_summary
+from services.verification_service import get_transporter_verification
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -87,6 +88,13 @@ class InvalidFilterParametersError(LogisticsError):
 
     def __init__(self) -> None:
         super().__init__("Invalid filter parameters.", 400)
+
+
+class TransporterNotVerifiedError(LogisticsError):
+    """403 Forbidden when a pending or rejected transporter attempts to claim a job."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 403)
 
 
 # ---------------------------------------------------------------------------
@@ -201,12 +209,22 @@ def get_transporter_dashboard_summary(
     for row in rows:
         counts[row["status"]] = int(row["cnt"])
 
+    verification = get_transporter_verification(conn, user_id)
+    verification_status = (
+        verification["verification_status"] if verification is not None else "pending"
+    )
+    rejection_reason = (
+        verification["rejection_reason"] if verification is not None else None
+    )
+
     return {
         "role": "transporter",
         "open_jobs_count": open_jobs_count,
         "assigned_count": counts["Assigned"],
         "picked_up_count": counts["Picked_Up"],
         "delivered_count": counts["Delivered"],
+        "verification_status": verification_status,
+        "rejection_reason": rejection_reason,
     }
 
 
@@ -514,6 +532,21 @@ def claim_job(
     blocked both by transaction locking and deliveries.order_id UNIQUE.
     """
     def _tx() -> dict[str, Any]:
+        transporter_id = _get_or_create_transporter_id(conn, user_id)
+        prof_row = conn.execute(
+            "SELECT verification_status FROM transporters WHERE id = ?",
+            (transporter_id,),
+        ).fetchone()
+        ver_status = prof_row["verification_status"] if prof_row else "pending"
+        if ver_status == "pending":
+            raise TransporterNotVerifiedError(
+                "Your transporter account is pending verification."
+            )
+        if ver_status == "rejected":
+            raise TransporterNotVerifiedError(
+                "Your transporter verification was rejected."
+            )
+
         order_row = conn.execute(
             "SELECT id, order_number, order_status FROM orders WHERE id = ?",
             (order_id,),
@@ -531,7 +564,6 @@ def claim_job(
         if order_row["order_status"] != "Escrow_Funded":
             raise LogisticsOrderNotFoundError()
 
-        transporter_id = _get_or_create_transporter_id(conn, user_id)
         now_iso = _format_iso(_utcnow())
 
         try:

@@ -42,6 +42,11 @@ from auth import (
     VALID_ROLES,
 )
 import services.buyer_service as buyer_service
+import services.verification_service as verification_service
+from services.verification_service import (
+    VALID_VEHICLE_TYPES,
+    TransporterRegistrationError,
+)
 
 # ---------------------------------------------------------------------------
 # Path resolution — runnable from project root OR backend/ directory
@@ -210,6 +215,7 @@ def create_app() -> Flask:
     yield_bp = importlib.import_module("yield").yield_bp
     ai_bp = importlib.import_module("ai").ai_bp
     logistics_bp = importlib.import_module("logistics").logistics_bp
+    compliance_bp = importlib.import_module("compliance").compliance_bp
 
     app.register_blueprint(crops_bp)
     app.register_blueprint(marketplace_bp)
@@ -219,6 +225,7 @@ def create_app() -> Flask:
     app.register_blueprint(wallet_bp)
     app.register_blueprint(ai_bp)
     app.register_blueprint(logistics_bp)
+    app.register_blueprint(compliance_bp)
 
     # ------------------------------------------------------------------
     # Telemetry Cache Startup Purge (PD-9)
@@ -230,6 +237,60 @@ def create_app() -> Flask:
         app.logger.warning("Telemetry cache startup purge failed: %s", exc)
 
     return app
+
+
+def _validate_transporter_fields(data: dict) -> tuple[dict[str, str] | None, str | None]:
+    """
+    Validate and normalize Amendment A1 transporter onboarding fields.
+    Returns (normalized_dict, None) or (None, error_message).
+    """
+    def _str_field(key: str) -> str:
+        val = data.get(key)
+        return val.strip() if isinstance(val, str) else ""
+
+    full_name = _str_field("full_name")
+    phone_raw = _str_field("phone")
+    cnic_raw = _str_field("cnic")
+    vehicle_type = _str_field("vehicle_type")
+    plate_raw = _str_field("vehicle_plate")
+
+    if not all((full_name, phone_raw, cnic_raw, vehicle_type, plate_raw)):
+        return (
+            None,
+            "Transporter name, phone, CNIC, vehicle type, and plate number are required.",
+        )
+
+    if len(full_name) < 3 or len(full_name) > 100:
+        return None, "Invalid transporter details."
+
+    phone_compact = re.sub(r"[\s-]+", "", phone_raw)
+    if re.fullmatch(r"03\d{9}", phone_compact):
+        norm_phone = phone_compact
+    elif re.fullmatch(r"\+923\d{9}", phone_compact):
+        norm_phone = "0" + phone_compact[3:]
+    else:
+        return None, "Invalid transporter details."
+
+    if re.fullmatch(r"\d{13}", cnic_raw):
+        norm_cnic = cnic_raw
+    elif re.fullmatch(r"\d{5}-\d{7}-\d", cnic_raw):
+        norm_cnic = cnic_raw.replace("-", "")
+    else:
+        return None, "Invalid transporter details."
+
+    if vehicle_type not in VALID_VEHICLE_TYPES:
+        return None, "Invalid transporter details."
+
+    if not re.fullmatch(r"[A-Za-z0-9 -]{3,12}", plate_raw):
+        return None, "Invalid transporter details."
+
+    return {
+        "full_name": full_name,
+        "phone": norm_phone,
+        "cnic": norm_cnic,
+        "vehicle_type": vehicle_type,
+        "vehicle_plate": plate_raw.upper(),
+    }, None
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +427,13 @@ def _register_auth_routes(app: Flask, get_db) -> None:
                         }), 400
                     gps_lon = float(gps_lon)
 
+        # Transporter-specific validation (Amendment A1 / D-INC3-02)
+        transporter_fields: dict[str, str] | None = None
+        if role == "transporter":
+            transporter_fields, tr_err = _validate_transporter_fields(data)
+            if tr_err:
+                return jsonify({"success": False, "error": tr_err}), 400
+
         # -- 2. Duplicate username check --
         existing = db.execute(
             "SELECT id FROM users WHERE username = ?", (username,)
@@ -407,6 +475,47 @@ def _register_auth_routes(app: Flask, get_db) -> None:
                 }), 201
             except sqlite3.IntegrityError as exc:
                 if "UNIQUE" in str(exc).upper():
+                    return jsonify({"success": False, "error": "Username already exists."}), 409
+                return jsonify({"success": False, "error": "Registration failed. Please try again."}), 500
+            except Exception:
+                return jsonify({"success": False, "error": "Registration failed. Please try again."}), 500
+
+        if role == "transporter":
+            assert transporter_fields is not None
+            try:
+                tr_data = verification_service.create_transporter_account(
+                    db,
+                    username=username,
+                    password_hash=pw_hash,
+                    email=email,
+                    full_name=transporter_fields["full_name"],
+                    phone=transporter_fields["phone"],
+                    cnic=transporter_fields["cnic"],
+                    vehicle_type=transporter_fields["vehicle_type"],
+                    vehicle_plate=transporter_fields["vehicle_plate"],
+                )
+                return jsonify({
+                    "success": True,
+                    "message": "Transporter registration successful. Your account is pending verification.",
+                    "user": {
+                        "user_id": tr_data["user_id"],
+                        "username": tr_data["username"],
+                        "role": "transporter",
+                        "farmer_id": None,
+                        "buyer_id": None,
+                        "transporter_id": tr_data["transporter_id"],
+                        "verification_status": "pending",
+                    },
+                }), 201
+            except TransporterRegistrationError as exc:
+                return jsonify({"success": False, "error": exc.message}), exc.status_code
+            except sqlite3.IntegrityError as exc:
+                err_txt = str(exc).upper()
+                if "UNIQUE" in err_txt:
+                    if "CNIC" in err_txt:
+                        return jsonify({"success": False, "error": "CNIC is already registered."}), 409
+                    if "PHONE" in err_txt:
+                        return jsonify({"success": False, "error": "Phone number is already registered."}), 409
                     return jsonify({"success": False, "error": "Username already exists."}), 409
                 return jsonify({"success": False, "error": "Registration failed. Please try again."}), 500
             except Exception:
@@ -629,7 +738,18 @@ def _register_auth_routes(app: Flask, get_db) -> None:
             "data": summary,
         }), 200
 
-    for _role in ("buyer", "agronomist", "compliance"):
+    @app.route("/dashboard/compliance", methods=["GET"])
+    @token_required
+    @role_required("compliance_officer")
+    def dashboard_compliance():
+        summary = verification_service.get_compliance_summary(get_db())
+        return jsonify({
+            "success": True,
+            "message": "Compliance Console — active in Increment 3.",
+            "data": summary,
+        }), 200
+
+    for _role in ("buyer", "agronomist"):
         # Build placeholder routes for non-farmer dashboards (FR-LGN-013)
         def _make_placeholder(role_name):
             @token_required

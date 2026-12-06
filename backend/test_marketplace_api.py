@@ -736,7 +736,16 @@ def tc_mkt_07_transporter_role_forbidden():
     t_user = f"transporter_qa_{RUN_TIMESTAMP}"
     requests.post(
         f"{API_BASE_URL}/auth/register",
-        json={"username": t_user, "password": "TransporterPass1!", "role": "transporter"},
+        json={
+            "username": t_user,
+            "password": "TransporterPass1!",
+            "role": "transporter",
+            "full_name": "Marketplace QA Driver",
+            "phone": f"0301{RUN_TIMESTAMP % 10000000:07d}",
+            "cnic": f"35203{RUN_TIMESTAMP % 100000000:08d}",
+            "vehicle_type": "Van",
+            "vehicle_plate": "MKT-1007",
+        },
     )
     r_login = requests.post(
         f"{API_BASE_URL}/auth/login",

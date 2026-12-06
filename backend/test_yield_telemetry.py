@@ -179,7 +179,16 @@ def _init_tokens():
     trans_user = f"trans_qa_{RUN_TIMESTAMP}"
     r_reg_tr = requests.post(
         f"{API_BASE_URL}/auth/register",
-        json={"username": trans_user, "password": "TransporterPass1!", "role": "transporter"},
+        json={
+            "username": trans_user,
+            "password": "TransporterPass1!",
+            "role": "transporter",
+            "full_name": "Telemetry QA Driver",
+            "phone": f"0302{RUN_TIMESTAMP % 10000000:07d}",
+            "cnic": f"35204{RUN_TIMESTAMP % 100000000:08d}",
+            "vehicle_type": "Pickup",
+            "vehicle_plate": "TEL-2004",
+        },
     )
     if r_reg_tr.status_code in (201, 409):
         r_log_tr = requests.post(

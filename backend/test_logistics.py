@@ -157,9 +157,27 @@ def _ensure_server_running() -> None:
     print(f"[BOOT] Server ready at {API_BASE_URL}\n")
 
 
+_comp_token: str = ""
+_tr_seq: int = 0
+
+
 def _register_and_login(username: str, role: str, **extra) -> tuple[str, int]:
+    global _tr_seq
     payload = {"username": username, "password": "TestPass1!", "role": role, **extra}
-    requests.post(f"{API_BASE_URL}/auth/register", json=payload)
+    if role == "transporter":
+        _tr_seq += 1
+        payload.setdefault("full_name", f"Logistics Driver {_tr_seq}")
+        payload.setdefault("phone", f"031{_tr_seq}{RUN_TS % 10000000:07d}")
+        payload.setdefault("cnic", f"3530{_tr_seq}{RUN_TS % 100000000:08d}")
+        payload.setdefault("vehicle_type", "Truck")
+        payload.setdefault("vehicle_plate", f"LOG-{100 + _tr_seq}")
+    r_reg = requests.post(f"{API_BASE_URL}/auth/register", json=payload)
+    if role == "transporter" and _comp_token:
+        tr_id = r_reg.json()["user"]["transporter_id"]
+        requests.post(
+            f"{API_BASE_URL}/compliance/verifications/{tr_id}/approve",
+            headers=_auth(_comp_token),
+        )
     r_login = requests.post(
         f"{API_BASE_URL}/auth/login",
         json={"username": username, "password": "TestPass1!"},
@@ -236,6 +254,8 @@ def _bootstrap_accounts() -> None:
     finally:
         conn.close()
 
+    global _comp_token
+    _comp_token, _ = _register_and_login(f"log_comp_{RUN_TS}", "compliance_officer")
     _trans_a_token, _trans_a_uid = _register_and_login(f"log_trans_a_{RUN_TS}", "transporter")
     _trans_b_token, _trans_b_uid = _register_and_login(f"log_trans_b_{RUN_TS}", "transporter")
     _other_buyer_token, _ = _register_and_login(
@@ -324,10 +344,10 @@ def tc_log_01_open_jobs_and_rbac() -> None:
 
 
 def tc_log_02_claim_happy_path() -> None:
-    """Claim creates one Assigned delivery row (lazily creates transporter profile); order stays Escrow_Funded."""
+    """Claim creates one Assigned delivery row for verified transporter; order stays Escrow_Funded."""
     conn = _get_db_conn()
-    pre_profile = conn.execute(
-        "SELECT id FROM transporters WHERE user_id = ?", (_trans_a_uid,)
+    pre_deliv = conn.execute(
+        "SELECT id FROM deliveries WHERE order_id = ?", (_open_order_id,)
     ).fetchone()
     conn.close()
 
@@ -341,7 +361,7 @@ def tc_log_02_claim_happy_path() -> None:
     conn = _get_db_conn()
     try:
         post_profile = conn.execute(
-            "SELECT id FROM transporters WHERE user_id = ?", (_trans_a_uid,)
+            "SELECT id, verification_status FROM transporters WHERE user_id = ?", (_trans_a_uid,)
         ).fetchone()
         deliv = conn.execute(
             "SELECT id, status, assigned_at FROM deliveries WHERE order_id = ?",
@@ -358,8 +378,9 @@ def tc_log_02_claim_happy_path() -> None:
         and body.get("success") is True
         and data.get("status") == "Assigned"
         and data.get("order_id") == _open_order_id
-        and pre_profile is None
+        and pre_deliv is None
         and post_profile is not None
+        and post_profile["verification_status"] == "verified"
         and deliv is not None
         and deliv["status"] == "Assigned"
         and ord_row is not None
@@ -367,7 +388,7 @@ def tc_log_02_claim_happy_path() -> None:
     )
     _check(
         "TC-LOG-02",
-        "Claim creates Assigned delivery row and lazy transporter profile; order remains Escrow_Funded",
+        "Claim creates Assigned delivery row for verified transporter; order remains Escrow_Funded",
         ok,
         f"status={r.status_code} deliv_status={deliv['status'] if deliv else None} ord_status={ord_row['order_status'] if ord_row else None}",
     )

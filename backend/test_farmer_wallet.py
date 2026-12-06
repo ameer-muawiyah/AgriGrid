@@ -194,11 +194,35 @@ def _deliver_order_via_logistics(order_id: int, transporter_token: str) -> None:
 
 def tc_wlt_02_balance_after_settlement():
     """Balance after settlement: fresh farmer lists crop, buyer orders, transporter delivers & buyer confirms -> balance equals order total; second sale accumulates."""
-    # 1. Register fresh farmer & transporter
-    tr_user = f"trans_wlt_set_{RUN_TIMESTAMP}"
+    # 1. Register fresh farmer & verified transporter
+    comp_user = f"comp_wlt_{RUN_TIMESTAMP}"
     requests.post(
         f"{API_BASE_URL}/auth/register",
-        json={"username": tr_user, "password": "TransPass1!", "role": "transporter"},
+        json={"username": comp_user, "password": "CompPass1!", "role": "compliance_officer"},
+    )
+    comp_tok = requests.post(
+        f"{API_BASE_URL}/auth/login",
+        json={"username": comp_user, "password": "CompPass1!"},
+    ).json().get("token", "")
+
+    tr_user = f"trans_wlt_set_{RUN_TIMESTAMP}"
+    r_tr_reg = requests.post(
+        f"{API_BASE_URL}/auth/register",
+        json={
+            "username": tr_user,
+            "password": "TransPass1!",
+            "role": "transporter",
+            "full_name": "Wallet Test Driver",
+            "phone": f"0305{RUN_TIMESTAMP % 10000000:07d}",
+            "cnic": f"35207{RUN_TIMESTAMP % 100000000:08d}",
+            "vehicle_type": "Truck",
+            "vehicle_plate": "WLT-2002",
+        },
+    )
+    tr_id = r_tr_reg.json()["user"]["transporter_id"]
+    requests.post(
+        f"{API_BASE_URL}/compliance/verifications/{tr_id}/approve",
+        headers=_auth(comp_tok),
     )
     t_token = requests.post(
         f"{API_BASE_URL}/auth/login",
@@ -347,7 +371,16 @@ def tc_wlt_03_rbac_guards():
     tr_user = f"trans_wlt_{RUN_TIMESTAMP}"
     requests.post(
         f"{API_BASE_URL}/auth/register",
-        json={"username": tr_user, "password": "TransporterPass1!", "role": "transporter"},
+        json={
+            "username": tr_user,
+            "password": "TransporterPass1!",
+            "role": "transporter",
+            "full_name": "Wallet RBAC Driver",
+            "phone": f"0306{RUN_TIMESTAMP % 10000000:07d}",
+            "cnic": f"35208{RUN_TIMESTAMP % 100000000:08d}",
+            "vehicle_type": "Van",
+            "vehicle_plate": "WLT-3003",
+        },
     )
     r_tr_login = requests.post(
         f"{API_BASE_URL}/auth/login",

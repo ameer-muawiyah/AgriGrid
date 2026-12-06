@@ -354,9 +354,21 @@ def tc17_role_placeholder_dashboards():
     b_body = r_buyer.json()
     ok_buyer = r_buyer.status_code == 200 and "under construction" in b_body.get("message", "").lower()
 
-    # 2. Transporter (Increment 3 FR-LOG-001 active summary)
+    # 2. Transporter (Increment 3 FR-LOG-001 + Amendment A1 active summary)
     u_trans = f"test_trans_{RUN_ID}"
-    requests.post(f"{BASE_URL}/api/auth/register", json={"username": u_trans, "password": "TransPass1A", "role": "transporter"})
+    requests.post(
+        f"{BASE_URL}/api/auth/register",
+        json={
+            "username": u_trans,
+            "password": "TransPass1A",
+            "role": "transporter",
+            "full_name": "TC17 Transporter",
+            "phone": f"0300{int(RUN_ID) % 10000000:07d}",
+            "cnic": f"35202{int(RUN_ID) % 100000000:08d}",
+            "vehicle_type": "Truck",
+            "vehicle_plate": "LEA-1717",
+        },
+    )
     r_tl = requests.post(f"{BASE_URL}/api/auth/login", json={"username": u_trans, "password": "TransPass1A"})
     t_tok = r_tl.json().get("token", "")
     r_trans = requests.get(f"{BASE_URL}/dashboard/transporter", headers=auth_header(t_tok))
@@ -382,14 +394,23 @@ def tc17_role_placeholder_dashboards():
     a_body = r_agro.json()
     ok_agro = r_agro.status_code == 200 and "under construction" in a_body.get("message", "").lower()
 
-    # 4. Compliance Officer
+    # 4. Compliance Officer (Increment 3 Amendment A1 active summary)
     u_comp = f"test_comp_{RUN_ID}"
     requests.post(f"{BASE_URL}/api/auth/register", json={"username": u_comp, "password": "CompPass1A", "role": "compliance_officer"})
     r_cl = requests.post(f"{BASE_URL}/api/auth/login", json={"username": u_comp, "password": "CompPass1A"})
     c_tok = r_cl.json().get("token", "")
     r_comp = requests.get(f"{BASE_URL}/dashboard/compliance", headers=auth_header(c_tok))
     c_body = r_comp.json()
-    ok_comp = r_comp.status_code == 200 and "under construction" in c_body.get("message", "").lower()
+    c_data = c_body.get("data", {})
+    ok_comp = (
+        r_comp.status_code == 200
+        and c_body.get("success") is True
+        and "under construction" not in c_body.get("message", "").lower()
+        and all(
+            isinstance(c_data.get(k), int)
+            for k in ("pending_count", "verified_count", "rejected_count")
+        )
+    )
 
     # 5. Farmer token on /dashboard/buyer -> 403
     r_fb = requests.get(f"{BASE_URL}/dashboard/buyer", headers=auth_header(_farmer_token))

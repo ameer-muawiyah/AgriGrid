@@ -594,10 +594,34 @@ def _deliver_order_via_logistics(order_id: int) -> None:
     """Re-sequence an Escrow_Funded order through claim -> pickup -> deliver (Inc-3 FR-ORD-010)."""
     global _transporter_token
     if not _transporter_token:
-        tr_user = f"trans_escrow_{RUN_TIMESTAMP}"
+        comp_user = f"comp_escrow_{RUN_TIMESTAMP}"
         requests.post(
             f"{API_BASE_URL}/auth/register",
-            json={"username": tr_user, "password": "TransPass1!", "role": "transporter"},
+            json={"username": comp_user, "password": "CompPass1!", "role": "compliance_officer"},
+        )
+        comp_tok = requests.post(
+            f"{API_BASE_URL}/auth/login",
+            json={"username": comp_user, "password": "CompPass1!"},
+        ).json()["token"]
+
+        tr_user = f"trans_escrow_{RUN_TIMESTAMP}"
+        r_reg = requests.post(
+            f"{API_BASE_URL}/auth/register",
+            json={
+                "username": tr_user,
+                "password": "TransPass1!",
+                "role": "transporter",
+                "full_name": "Escrow Test Driver",
+                "phone": f"0303{RUN_TIMESTAMP % 10000000:07d}",
+                "cnic": f"35205{RUN_TIMESTAMP % 100000000:08d}",
+                "vehicle_type": "Truck",
+                "vehicle_plate": "ESC-1001",
+            },
+        )
+        tr_id = r_reg.json()["user"]["transporter_id"]
+        requests.post(
+            f"{API_BASE_URL}/compliance/verifications/{tr_id}/approve",
+            headers=_auth(comp_tok),
         )
         r_tl = requests.post(
             f"{API_BASE_URL}/auth/login",
@@ -854,7 +878,16 @@ def tc_can_03_cancel_guards():
     trans_user = f"transporter_ord_{RUN_TIMESTAMP}"
     requests.post(
         f"{API_BASE_URL}/auth/register",
-        json={"username": trans_user, "password": "TransSecurePass1!", "role": "transporter"},
+        json={
+            "username": trans_user,
+            "password": "TransSecurePass1!",
+            "role": "transporter",
+            "full_name": "Cancel Guard Driver",
+            "phone": f"0304{RUN_TIMESTAMP % 10000000:07d}",
+            "cnic": f"35206{RUN_TIMESTAMP % 100000000:08d}",
+            "vehicle_type": "Pickup",
+            "vehicle_plate": "CAN-3003",
+        },
     )
     r_trans_login = requests.post(f"{API_BASE_URL}/auth/login", json={"username": trans_user, "password": "TransSecurePass1!"})
     trans_token = r_trans_login.json()["token"]
