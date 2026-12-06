@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
+  <title>AgriGrid — My Deliveries</title>
+
+  <!-- Immediate Auth & Role Guard (Anti-FOUC): Redirects before render -->
+  <script>
+    (function() {
+      const token = sessionStorage.getItem('agrigrid_token');
+      const userRaw = sessionStorage.getItem('agrigrid_user');
+      if (!token || !userRaw) {
+        window.location.replace('index.html');
+        return;
+      }
+      try {
+        const user = JSON.parse(userRaw);
+        if (user.role === 'farmer') {
+          window.location.replace('dashboard.html');
+        } else if (user.role === 'buyer') {
+          window.location.replace('buyer_dashboard.html');
+        } else if (user.role !== 'transporter') {
+          window.location.replace('index.html');
+        }
+      } catch (e) {
+        window.location.replace('index.html');
+      }
+    })();
+  </script>
+
+  <!-- Google Fonts: Fraunces, Public Sans, IBM Plex Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <!-- Anti-flash Theme Snippet (PD-T2) -->
+  <script>try{var t=localStorage.getItem('agrigrid_theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+
+  <!-- Hybrid Design Token Stylesheet -->
+  <link rel="stylesheet" href="css/dashboard.css">
+
+  <!-- Leaflet 1.9.4 Map Stylesheet (CDN) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+</head>
+<body>
+
+  <!-- Top Bar / Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="transporter_dashboard.html" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>AgriGrid<small></small></span>
+      </a>
+
+      <!-- Role-based Navigation: Job Board & My Deliveries -->
+      <nav class="topbar-nav" aria-label="Portal Navigation">
+        <a href="transporter_dashboard.html" class="nav-link" id="navTransporterConsole">Job Board</a>
+        <a href="transporter_deliveries.html" class="nav-link active" id="navTransporterDeliveries">My Deliveries</a>
+      </nav>
+
+      <!-- Header Identity & Session Controls -->
+      <div class="header-right">
+        <div class="header-identity">
+          <div class="header-farm-name" id="headerTransporterName">Loading…</div>
+          <div class="header-farm-location" id="headerRoleRow">
+            <span class="inc2-badge" id="headerRoleBadge">Transporter</span>
+          </div>
+          <div class="header-username" id="headerUsername">Transporter</div>
+        </div>
+
+        <div class="user-avatar" id="userAvatar" title="Transporter profile">T</div>
+
+        <!-- Keystone Theme Dial (PD-T3) -->
+        <button type="button" class="medallion medallion-compact" id="themeToggle" aria-label="Switch to light mode" title="Switch to light mode">
+          <svg class="face-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/>
+          </svg>
+          <svg class="face-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+
+        <button type="button" id="logoutBtn" class="btn-signout" title="Sign out">
+          <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+          </svg>
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Transporter Deliveries Workspace -->
+  <main class="dash-wrap">
+
+    <!-- =========================================================================
+         SECTION 2: MY DELIVERIES & EXPANDABLE DELIVERY DETAIL
+         ========================================================================= -->
+    <section id="myDeliveriesSection" aria-labelledby="myDeliveriesHeading">
+      <div class="section-heading">
+        <span class="no">02</span>
+        <h2 id="myDeliveriesHeading">My Deliveries</h2>
+        <span id="deliveriesCountBadge" class="records-badge" style="margin-left: auto;">0 Deliveries</span>
+      </div>
+
+      <!-- Delivery Status Filter Chips -->
+      <div class="order-chips-bar" role="group" aria-label="Delivery status filter">
+        <span class="chip-label">Filter Status:</span>
+        <button type="button" class="chip active" id="deliveryChipAll" data-status="">All</button>
+        <button type="button" class="chip" id="deliveryChipAssigned" data-status="Assigned">Assigned</button>
+        <button type="button" class="chip" id="deliveryChipPickedUp" data-status="Picked_Up">Picked_Up</button>
+        <button type="button" class="chip" id="deliveryChipDelivered" data-status="Delivered">Delivered</button>
+        <button type="button" class="chip" id="deliveryChipCancelled" data-status="Cancelled">Cancelled</button>
+      </div>
+
+      <div class="table-card" style="margin-top: 14px;">
+        <div class="table-scroll">
+          <table class="crop-table" id="deliveriesTable">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 140px;">Order #</th>
+                <th scope="col">Crop &amp; Quantity</th>
+                <th scope="col">Destination Warehouse</th>
+                <th scope="col">Delivery Status</th>
+                <th scope="col">Picked Up</th>
+                <th scope="col">Delivered</th>
+                <th scope="col">Cold-Chain Reading</th>
+                <th scope="col" class="cell-actions" style="text-align: right; padding-right: 16px;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="deliveriesTableBody">
+              <!-- Populated dynamically via transporter_deliveries.js -->
+            </tbody>
+          </table>
+
+          <div id="deliveriesEmpty" class="empty-state hidden">
+            <div class="empty-icon" aria-hidden="true">📦</div>
+            <h3 class="serif">No assigned deliveries found.</h3>
+            <p>Claim an open job above to start tracking pickups and deliveries.</p>
+          </div>
+
+          <div id="deliveriesLoading" class="table-loading hidden">
+            <div class="loading-spinner"></div>
+            <p>Loading your deliveries…</p>
+          </div>
+        </div>
+
+        <div class="pagination">
+          <div id="deliveriesPaginationInfo" class="pagination-info">Showing 0 to 0 of 0 deliveries</div>
+          <div class="pagination-controls">
+            <button type="button" id="deliveriesPrevBtn" class="page-btn" disabled>&larr; Previous</button>
+            <span class="page-indicator" id="deliveriesPageIndicator">Page 1 of 1</span>
+            <button type="button" id="deliveriesNextBtn" class="page-btn" disabled>Next &rarr;</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Reusable Order / Delivery Action Confirmation Modal -->
+  <div id="orderActionModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="orderActionModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="orderActionModalTitle">Confirm Action</h3>
+        <button type="button" id="closeOrderActionModalBtn" class="modal-close" title="Close dialog" aria-label="Close dialog">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="orderActionModalAlert" class="modal-alert hidden"></div>
+        <p id="orderActionModalMessage" style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line;"></p>
+        <div id="deliveryNoteWrap" class="form-field hidden" style="margin-top: 14px; margin-bottom: 0;">
+          <label for="deliveryNoteInput">Delivery Note (optional, max 500 characters)</label>
+          <input type="text" id="deliveryNoteInput" maxlength="500" placeholder="e.g., Received intact at Cold Storage Bay 3">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancelOrderActionBtn" class="btn ghost small">Cancel</button>
+        <button type="button" id="confirmOrderActionBtn" class="btn small">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notification Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Leaflet 1.9.4 Map Library (CDN) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Theme Controller (PD-T4) -->
+  <script src="js/theme.js"></script>
+
+  <!-- Transporter Deliveries Controller -->
+  <script src="js/transporter_deliveries.js"></script>
+</body>
+</html>

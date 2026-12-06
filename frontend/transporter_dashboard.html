@@ -55,9 +55,10 @@
         <span>AgriGrid<small></small></span>
       </a>
 
-      <!-- Role-based Navigation: Transporter sees Transporter Console only -->
+      <!-- Role-based Navigation: Job Board & My Deliveries -->
       <nav class="topbar-nav" aria-label="Portal Navigation">
-        <a href="transporter_dashboard.html" class="nav-link active" id="navTransporterConsole">Transporter Console</a>
+        <a href="transporter_dashboard.html" class="nav-link active" id="navTransporterConsole">Job Board</a>
+        <a href="transporter_deliveries.html" class="nav-link" id="navTransporterDeliveries">My Deliveries</a>
       </nav>
 
       <!-- Header Identity & Session Controls -->
@@ -188,69 +189,6 @@
       </div>
     </section>
 
-    <!-- =========================================================================
-         SECTION 2: MY DELIVERIES & EXPANDABLE DELIVERY DETAIL
-         ========================================================================= -->
-    <section id="myDeliveriesSection" aria-labelledby="myDeliveriesHeading">
-      <div class="section-heading">
-        <span class="no">02</span>
-        <h2 id="myDeliveriesHeading">My Deliveries</h2>
-        <span id="deliveriesCountBadge" class="records-badge" style="margin-left: auto;">0 Deliveries</span>
-      </div>
-
-      <!-- Delivery Status Filter Chips -->
-      <div class="order-chips-bar" role="group" aria-label="Delivery status filter">
-        <span class="chip-label">Filter Status:</span>
-        <button type="button" class="chip active" id="deliveryChipAll" data-status="">All</button>
-        <button type="button" class="chip" id="deliveryChipAssigned" data-status="Assigned">Assigned</button>
-        <button type="button" class="chip" id="deliveryChipPickedUp" data-status="Picked_Up">Picked_Up</button>
-        <button type="button" class="chip" id="deliveryChipDelivered" data-status="Delivered">Delivered</button>
-        <button type="button" class="chip" id="deliveryChipCancelled" data-status="Cancelled">Cancelled</button>
-      </div>
-
-      <div class="table-card" style="margin-top: 14px;">
-        <div class="table-scroll">
-          <table class="crop-table" id="deliveriesTable">
-            <thead>
-              <tr>
-                <th scope="col" style="width: 140px;">Order #</th>
-                <th scope="col">Crop &amp; Quantity</th>
-                <th scope="col">Destination Warehouse</th>
-                <th scope="col">Delivery Status</th>
-                <th scope="col">Picked Up</th>
-                <th scope="col">Delivered</th>
-                <th scope="col">Cold-Chain Reading</th>
-                <th scope="col" class="cell-actions" style="text-align: right; padding-right: 16px;">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="deliveriesTableBody">
-              <!-- Populated dynamically via transporter.js -->
-            </tbody>
-          </table>
-
-          <div id="deliveriesEmpty" class="empty-state hidden">
-            <div class="empty-icon" aria-hidden="true">📦</div>
-            <h3 class="serif">No assigned deliveries found.</h3>
-            <p>Claim an open job above to start tracking pickups and deliveries.</p>
-          </div>
-
-          <div id="deliveriesLoading" class="table-loading hidden">
-            <div class="loading-spinner"></div>
-            <p>Loading your deliveries…</p>
-          </div>
-        </div>
-
-        <div class="pagination">
-          <div id="deliveriesPaginationInfo" class="pagination-info">Showing 0 to 0 of 0 deliveries</div>
-          <div class="pagination-controls">
-            <button type="button" id="deliveriesPrevBtn" class="page-btn" disabled>&larr; Previous</button>
-            <span class="page-indicator" id="deliveriesPageIndicator">Page 1 of 1</span>
-            <button type="button" id="deliveriesNextBtn" class="page-btn" disabled>Next &rarr;</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
   </main>
 
   <!-- Reusable Order / Delivery Action Confirmation Modal -->
@@ -267,10 +205,6 @@
       <div class="modal-body">
         <div id="orderActionModalAlert" class="modal-alert hidden"></div>
         <p id="orderActionModalMessage" style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line;"></p>
-        <div id="deliveryNoteWrap" class="form-field hidden" style="margin-top: 14px; margin-bottom: 0;">
-          <label for="deliveryNoteInput">Delivery Note (optional, max 500 characters)</label>
-          <input type="text" id="deliveryNoteInput" maxlength="500" placeholder="e.g., Received intact at Cold Storage Bay 3">
-        </div>
       </div>
       <div class="modal-footer">
         <button type="button" id="cancelOrderActionBtn" class="btn ghost small">Cancel</button>
@@ -282,13 +216,10 @@
   <!-- Notification Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <!-- Leaflet 1.9.4 Map Library (CDN) -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-
   <!-- Theme Controller (PD-T4) -->
   <script src="js/theme.js"></script>
 
-  <!-- Transporter Console Controller -->
+  <!-- Transporter Job Board Controller -->
   <script src="js/transporter.js"></script>
 </body>
 </html>
