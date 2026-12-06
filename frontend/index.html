@@ -15,6 +15,9 @@
   <!-- Anti-flash Theme Snippet (PD-T2) -->
   <script>try{var t=localStorage.getItem('agrigrid_theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 
+  <!-- Leaflet 1.9.4 Map Stylesheet (CDN) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
   <!-- Hybrid Design Token Stylesheet -->
   <link rel="stylesheet" href="css/auth.css">
 </head>
@@ -193,7 +196,10 @@
             </div>
 
             <div class="field" style="background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;">
-              <div style="font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 8px;">Warehouse GPS Coordinates (Optional)</div>
+              <div style="font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 4px;">Warehouse GPS Coordinates (Optional)</div>
+              <div class="buyer-map-hint">Click the map or drag the pin to set your warehouse location — the coordinates fill in automatically.</div>
+              <div id="buyerWarehouseMap" class="buyer-map-container"></div>
+              <div id="buyerMapStatus" class="buyer-map-status"></div>
               <div class="form-row">
                 <div>
                   <label for="regWarehouseGpsLat" style="font-size: 11px;">Latitude (-90 to 90)</label>
@@ -392,6 +398,9 @@
 
   <!-- Theme Controller (PD-T4) -->
   <script src="js/theme.js"></script>
+
+  <!-- Leaflet 1.9.4 Map Library (CDN) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
   <!-- Vanilla JavaScript Auth Handler -->
   <script src="js/auth.js"></script>

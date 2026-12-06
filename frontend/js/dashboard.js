@@ -1056,7 +1056,7 @@ async function openForecastModal(forecast, listingId) {
     }
   }
 
-  await loadTelemetryContext(lat, lon);
+  renderForecastTelemetryContext(forecast);
 
   forecastModal.classList.remove('hidden');
   loadForecastExplanation(forecast.forecast_id, explainRequestId);
@@ -1213,79 +1213,52 @@ async function loadForecastExplanation(forecastId, requestId) {
 }
 
 /**
- * Load telemetry context (Weather + Soil)
+ * Render telemetry context (Weather + Soil) from the predict response
  */
-async function loadTelemetryContext(lat, lon) {
+function renderForecastTelemetryContext(forecast) {
   if (!forecastTelemetryContainer) return;
 
-  if (lat === null || lat === undefined || lon === null || lon === undefined || isNaN(Number(lat)) || isNaN(Number(lon))) {
+  const hasWeather =
+    forecast &&
+    forecast.temperature_c !== null && forecast.temperature_c !== undefined &&
+    forecast.relative_humidity_pct !== null && forecast.relative_humidity_pct !== undefined;
+  const hasSoil =
+    forecast &&
+    forecast.topsoil_moisture_vol_pct !== null && forecast.topsoil_moisture_vol_pct !== undefined &&
+    forecast.soil_ph !== null && forecast.soil_ph !== undefined;
+
+  if (!hasWeather || !hasSoil) {
     forecastTelemetryContainer.innerHTML = '<div class="telemetry-unavailable">Weather and soil data unavailable</div>';
     return;
   }
 
-  try {
-    const latNum = Number(lat);
-    const lonNum = Number(lon);
+  const weatherSource = forecast.weather_source || 'cache';
+  const soilSource = forecast.soil_source || 'live_api';
 
-    const [weatherRes, soilRes] = await Promise.allSettled([
-      fetch(`${API_BASE_URL}/telemetry/weather?lat=${latNum}&lon=${lonNum}`, { headers: getAuthHeaders() }),
-      fetch(`${API_BASE_URL}/telemetry/soil?lat=${latNum}&lon=${lonNum}`, { headers: getAuthHeaders() })
-    ]);
+  const html = `
+    <div class="telemetry-card">
+      <span class="telemetry-label">Temperature</span>
+      <span class="telemetry-value">${escapeHtml(String(forecast.temperature_c))} °C</span>
+      <span class="telemetry-source">source: ${escapeHtml(String(weatherSource))}</span>
+    </div>
+    <div class="telemetry-card">
+      <span class="telemetry-label">Relative Humidity</span>
+      <span class="telemetry-value">${escapeHtml(String(forecast.relative_humidity_pct))}%</span>
+      <span class="telemetry-source">source: ${escapeHtml(String(weatherSource))}</span>
+    </div>
+    <div class="telemetry-card">
+      <span class="telemetry-label">Topsoil Moisture</span>
+      <span class="telemetry-value">${escapeHtml(String(forecast.topsoil_moisture_vol_pct))} vol %</span>
+      <span class="telemetry-source">source: ${escapeHtml(String(soilSource))}</span>
+    </div>
+    <div class="telemetry-card">
+      <span class="telemetry-label">Soil pH</span>
+      <span class="telemetry-value">${escapeHtml(String(forecast.soil_ph))}</span>
+      <span class="telemetry-source">source: ${escapeHtml(String(soilSource))}</span>
+    </div>
+  `;
 
-    let weatherData = null;
-    let weatherSource = null;
-    let soilData = null;
-    let soilSource = null;
-
-    if (weatherRes.status === 'fulfilled' && weatherRes.value && weatherRes.value.ok) {
-      const wJson = await weatherRes.value.json().catch(() => null);
-      if (wJson && wJson.success && wJson.data) {
-        weatherData = wJson.data;
-        weatherSource = wJson.source || 'cache';
-      }
-    }
-
-    if (soilRes.status === 'fulfilled' && soilRes.value && soilRes.value.ok) {
-      const sJson = await soilRes.value.json().catch(() => null);
-      if (sJson && sJson.success && sJson.data) {
-        soilData = sJson.data;
-        soilSource = sJson.source || 'live_api';
-      }
-    }
-
-    if (!weatherData || !soilData) {
-      forecastTelemetryContainer.innerHTML = '<div class="telemetry-unavailable">Weather and soil data unavailable</div>';
-      return;
-    }
-
-    let html = `
-      <div class="telemetry-card">
-        <span class="telemetry-label">Temperature</span>
-        <span class="telemetry-value">${escapeHtml(String(weatherData.temperature_c))} °C</span>
-        <span class="telemetry-source">source: ${escapeHtml(String(weatherSource))}</span>
-      </div>
-      <div class="telemetry-card">
-        <span class="telemetry-label">Relative Humidity</span>
-        <span class="telemetry-value">${escapeHtml(String(weatherData.relative_humidity_pct))}%</span>
-        <span class="telemetry-source">source: ${escapeHtml(String(weatherSource))}</span>
-      </div>
-      <div class="telemetry-card">
-        <span class="telemetry-label">Topsoil Moisture</span>
-        <span class="telemetry-value">${escapeHtml(String(soilData.topsoil_moisture_vol_pct))} vol %</span>
-        <span class="telemetry-source">source: ${escapeHtml(String(soilSource))}</span>
-      </div>
-      <div class="telemetry-card">
-        <span class="telemetry-label">Soil pH</span>
-        <span class="telemetry-value">${escapeHtml(String(soilData.soil_ph))}</span>
-        <span class="telemetry-source">source: ${escapeHtml(String(soilSource))}</span>
-      </div>
-    `;
-
-    forecastTelemetryContainer.innerHTML = html;
-  } catch (err) {
-    console.error('Telemetry fetch error:', err);
-    forecastTelemetryContainer.innerHTML = '<div class="telemetry-unavailable">Weather and soil data unavailable</div>';
-  }
+  forecastTelemetryContainer.innerHTML = html;
 }
 
 // =========================================================================

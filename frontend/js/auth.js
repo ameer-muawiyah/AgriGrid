@@ -36,6 +36,8 @@ const regContactPhoneInput = document.getElementById('regContactPhone');
 const regWarehouseAddressInput = document.getElementById('regWarehouseAddress');
 const regWarehouseGpsLatInput = document.getElementById('regWarehouseGpsLat');
 const regWarehouseGpsLngInput = document.getElementById('regWarehouseGpsLng');
+const buyerWarehouseMap = document.getElementById('buyerWarehouseMap');
+const buyerMapStatus = document.getElementById('buyerMapStatus');
 const regFullNameInput = document.getElementById('regFullName');
 const regPhoneInput = document.getElementById('regPhone');
 const regCnicInput = document.getElementById('regCnic');
@@ -347,6 +349,138 @@ if (loginForm) {
 }
 
 /**
+ * Buyer Warehouse Location Picker (Leaflet Pin-Drop, FR-BYR-007)
+ */
+const BUYER_DEFAULT_LAT = 34.0151;
+const BUYER_DEFAULT_LNG = 71.5249;
+let buyerMapInstance = null;
+let buyerLocationMarker = null;
+let buyerPickerInitialized = false;
+
+function updateBuyerGpsInputs(lat, lng) {
+  if (regWarehouseGpsLatInput) regWarehouseGpsLatInput.value = lat.toFixed(6);
+  if (regWarehouseGpsLngInput) regWarehouseGpsLngInput.value = lng.toFixed(6);
+  if (buyerMapStatus) buyerMapStatus.textContent = '';
+}
+
+function handleBuyerGpsInputChange() {
+  const latVal = parseFloat(regWarehouseGpsLatInput?.value);
+  const lngVal = parseFloat(regWarehouseGpsLngInput?.value);
+  if (!isNaN(latVal) && !isNaN(lngVal) && latVal >= -90 && latVal <= 90 && lngVal >= -180 && lngVal <= 180) {
+    if (buyerLocationMarker) {
+      buyerLocationMarker.setLatLng([latVal, lngVal]);
+    }
+    if (buyerMapInstance) {
+      buyerMapInstance.setView([latVal, lngVal]);
+      if (buyerMapStatus) buyerMapStatus.textContent = '';
+    }
+  }
+}
+
+function initBuyerLocationPicker() {
+  if (buyerPickerInitialized) return;
+  buyerPickerInitialized = true;
+
+  if (regWarehouseGpsLatInput) regWarehouseGpsLatInput.addEventListener('change', handleBuyerGpsInputChange);
+  if (regWarehouseGpsLngInput) regWarehouseGpsLngInput.addEventListener('change', handleBuyerGpsInputChange);
+
+  if (!window.L) {
+    if (buyerMapStatus) {
+      buyerMapStatus.textContent = 'Map unavailable — type the coordinates instead.';
+    }
+    return;
+  }
+
+  if (!buyerWarehouseMap) return;
+
+  const latParsed = parseFloat(regWarehouseGpsLatInput?.value);
+  const lngParsed = parseFloat(regWarehouseGpsLngInput?.value);
+  const initialLat = !isNaN(latParsed) ? latParsed : BUYER_DEFAULT_LAT;
+  const initialLng = !isNaN(lngParsed) ? lngParsed : BUYER_DEFAULT_LNG;
+
+  const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 18
+  });
+
+  const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19
+  });
+
+  const baseLayers = {
+    'Satellite': satelliteLayer,
+    'Street': streetLayer
+  };
+
+  buyerMapInstance = L.map(buyerWarehouseMap, {
+    center: [initialLat, initialLng],
+    zoom: 13,
+    layers: [satelliteLayer]
+  });
+
+  L.control.layers(baseLayers).addTo(buyerMapInstance);
+
+  buyerLocationMarker = L.marker([initialLat, initialLng], {
+    draggable: true
+  }).addTo(buyerMapInstance);
+
+  buyerLocationMarker.on('dragend', function(e) {
+    const pos = e.target.getLatLng();
+    updateBuyerGpsInputs(pos.lat, pos.lng);
+  });
+
+  buyerMapInstance.on('click', function(e) {
+    const lat = e.latlng.lat;
+    const lng = e.latlng.lng;
+    buyerLocationMarker.setLatLng([lat, lng]);
+    updateBuyerGpsInputs(lat, lng);
+  });
+}
+
+function syncBuyerLocationPicker() {
+  if (!buyerPickerInitialized) {
+    initBuyerLocationPicker();
+  }
+
+  if (!window.L) {
+    if (buyerMapStatus) {
+      buyerMapStatus.textContent = 'Map unavailable — type the coordinates instead.';
+    }
+    return;
+  }
+
+  if (buyerMapStatus) {
+    buyerMapStatus.textContent = '';
+  }
+
+  const latParsed = parseFloat(regWarehouseGpsLatInput?.value);
+  const lngParsed = parseFloat(regWarehouseGpsLngInput?.value);
+  const validLat = !isNaN(latParsed) && latParsed >= -90 && latParsed <= 90 ? latParsed : BUYER_DEFAULT_LAT;
+  const validLng = !isNaN(lngParsed) && lngParsed >= -180 && lngParsed <= 180 ? lngParsed : BUYER_DEFAULT_LNG;
+
+  if (buyerLocationMarker) {
+    buyerLocationMarker.setLatLng([validLat, validLng]);
+  }
+  if (buyerMapInstance) {
+    buyerMapInstance.setView([validLat, validLng], 13);
+    buyerMapInstance.invalidateSize();
+    requestAnimationFrame(() => {
+      if (buyerMapInstance) {
+        buyerMapInstance.invalidateSize();
+        buyerMapInstance.setView([validLat, validLng], 13);
+      }
+    });
+    setTimeout(() => {
+      if (buyerMapInstance) {
+        buyerMapInstance.invalidateSize();
+        buyerMapInstance.setView([validLat, validLng], 13);
+      }
+    }, 300);
+  }
+}
+
+/**
  * Role Switcher in Registration Form
  */
 if (regRoleSelect) {
@@ -360,6 +494,7 @@ if (regRoleSelect) {
       if (transporterFields) transporterFields.classList.add('hidden');
       if (registerBtnText) registerBtnText.textContent = 'Create Buyer Account';
       if (regRoleBadgeText) regRoleBadgeText.textContent = 'Buyer account';
+      syncBuyerLocationPicker();
     } else if (role === 'transporter') {
       if (farmerFields) farmerFields.classList.add('hidden');
       if (buyerFields) buyerFields.classList.add('hidden');
