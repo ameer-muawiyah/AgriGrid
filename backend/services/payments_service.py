@@ -306,7 +306,7 @@ def release_delivery_fee(
             "transporter_new_balance_pkr": None,
         }
 
-    if fee_status != "HELD":
+    if fee_status not in ("HELD", "DISPUTED"):
         raise DeliveryFeeIntegrityError(
             f"Delivery fee holding for order_id {order_id} cannot be released from status '{fee_status}'.",
             status_code=400,
@@ -332,7 +332,7 @@ def release_delivery_fee(
            SET fee_status = 'RELEASED',
                released_at = ?,
                release_tx_ref = ?
-         WHERE order_id = ? AND fee_status = 'HELD'
+         WHERE order_id = ? AND fee_status IN ('HELD', 'DISPUTED')
         """,
         (now_ts, fee_release_tx_ref, int(order_id)),
     )
@@ -408,7 +408,7 @@ def refund_delivery_fee(
             "buyer_new_balance_pkr": None,
         }
 
-    if fee_status != "HELD":
+    if fee_status not in ("HELD", "DISPUTED"):
         raise DeliveryFeeIntegrityError(
             f"Delivery fee holding for order_id {order_id} cannot be refunded from status '{fee_status}'.",
             status_code=400,
@@ -430,7 +430,7 @@ def refund_delivery_fee(
         UPDATE delivery_fee_holdings
            SET fee_status = 'REFUNDED',
                release_tx_ref = ?
-         WHERE order_id = ? AND fee_status = 'HELD'
+         WHERE order_id = ? AND fee_status IN ('HELD', 'DISPUTED')
         """,
         (fee_refund_tx_ref, int(order_id)),
     )

@@ -801,7 +801,10 @@ def tc_log_11_detail_visibility_and_no_auto_timeout() -> None:
         and r_other_f.json().get("error") == "Order not found."
     )
 
-    # Dormant auto_release_at & grep enforcement: no 'auto_timeout' in backend/; only 'buyer_confirmation' calls release_escrow(
+    # Dormant auto_release_at & allowlist enforcement: no 'auto_timeout' in backend/;
+    # allowlisted release_escrow() call sites only:
+    #   1. order_service.py with "buyer_confirmation"
+    #   2. admin_service.py with "officer_adjudication"
     auto_present = bool(_auto_release_timestamp)
     auto_timeout_hits = []
     release_calls = []
@@ -816,12 +819,25 @@ def tc_log_11_detail_visibility_and_no_auto_timeout() -> None:
             snippet = m.group(1)
             # Ignore function def signature
             if "trigger:" not in snippet:
-                release_calls.append((str(py_file), snippet))
+                release_calls.append((py_file.name, snippet))
 
+    expected_allowlist = {
+        ("order_service.py", '"buyer_confirmation"'),
+        ("admin_service.py", '"officer_adjudication"'),
+    }
+    observed_allowlist = {
+        (
+            fname,
+            '"buyer_confirmation"'
+            if '"buyer_confirmation"' in snippet
+            else ('"officer_adjudication"' if '"officer_adjudication"' in snippet else snippet),
+        )
+        for fname, snippet in release_calls
+    }
     grep_ok = (
         len(auto_timeout_hits) == 0
-        and len(release_calls) == 1
-        and '"buyer_confirmation"' in release_calls[0][1]
+        and len(release_calls) == 2
+        and observed_allowlist == expected_allowlist
     )
 
     _check(

@@ -218,6 +218,7 @@ def create_app() -> Flask:
     ai_bp = importlib.import_module("ai").ai_bp
     logistics_bp = importlib.import_module("logistics").logistics_bp
     compliance_bp = importlib.import_module("compliance").compliance_bp
+    admin_bp = importlib.import_module("admin").admin_bp
 
     app.register_blueprint(crops_bp)
     app.register_blueprint(marketplace_bp)
@@ -229,6 +230,7 @@ def create_app() -> Flask:
     app.register_blueprint(ai_bp)
     app.register_blueprint(logistics_bp)
     app.register_blueprint(compliance_bp)
+    app.register_blueprint(admin_bp)
 
     # ------------------------------------------------------------------
     # Telemetry Cache Startup Purge (PD-9)

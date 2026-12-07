@@ -285,6 +285,21 @@ def seed_transporter_profiles(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='deliveries'"
     ).fetchone()
     if has_deliveries:
+        has_wallets = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transporter_wallets'"
+        ).fetchone()
+        if has_wallets:
+            cursor.execute(
+                """
+                DELETE FROM transporter_wallets
+                 WHERE transporter_id IN (
+                     SELECT id
+                       FROM transporters
+                      WHERE user_id NOT IN (SELECT id FROM users)
+                        AND id NOT IN (SELECT transporter_id FROM deliveries)
+                 )
+                """
+            )
         cursor.execute(
             """
             DELETE FROM transporters
