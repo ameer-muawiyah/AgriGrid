@@ -43,6 +43,15 @@
 
   <!-- Hybrid Design Token Stylesheet -->
   <link rel="stylesheet" href="css/dashboard.css">
+  <style>
+    /* Scoped to Audit Holdings view: wrap long escrow/fee reference strings without truncation */
+    #auditTable.audit-holdings-table .cell-holding-ref {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.4;
+    }
+  </style>
 </head>
 <body>
 

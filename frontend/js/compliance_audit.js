@@ -397,6 +397,10 @@ function syncViewControls() {
     });
   }
 
+  if (auditTable) {
+    auditTable.classList.toggle('audit-holdings-table', activeView === 'holdings');
+  }
+
   if (auditTableHead) {
     auditTableHead.innerHTML = '';
     const tr = document.createElement('tr');
@@ -581,7 +585,7 @@ function renderHoldingsRows(rows) {
     // 3. Escrow Release Ref & Date
     const escrowRefTd = document.createElement('td');
     escrowRefTd.appendChild(
-      createTextElement('div', 'cell-id', item.escrow_release_tx_ref || 'Pending release')
+      createTextElement('div', 'cell-id cell-holding-ref', item.escrow_release_tx_ref || 'Pending release')
     );
     escrowRefTd.appendChild(
       createTextElement(
@@ -617,7 +621,7 @@ function renderHoldingsRows(rows) {
     const feeDateText = item.fee_released_at
       ? formatTimestamp(item.fee_released_at)
       : (item.fee_status ? 'Not released yet' : '—');
-    feeRefTd.appendChild(createTextElement('div', 'cell-id', feeRefText));
+    feeRefTd.appendChild(createTextElement('div', 'cell-id cell-holding-ref', feeRefText));
     feeRefTd.appendChild(createTextElement('div', 'cell-date', feeDateText));
     tr.appendChild(feeRefTd);
 
