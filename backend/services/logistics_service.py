@@ -19,6 +19,7 @@ Responsibilities
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -95,6 +96,13 @@ class TransporterNotVerifiedError(LogisticsError):
 
     def __init__(self, message: str) -> None:
         super().__init__(message, 403)
+
+
+class InvalidLoadedQuantityError(LogisticsError):
+    """400 Bad Request when loaded_quantity_kg is present and invalid."""
+
+    def __init__(self) -> None:
+        super().__init__("Loaded quantity must be a valid amount.", 400)
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +373,10 @@ def get_assigned_deliveries(
                d.picked_up_at,
                d.delivered_at,
                d.delivery_note,
+               d.loaded_quantity_kg,
+               d.loaded_evidence_ref,
+               o.received_quantity_kg,
+               o.settled_quantity_kg,
                dfh.held_amount_pkr AS delivery_fee_pkr,
                dfh.fee_status AS fee_status
           FROM deliveries d
@@ -420,6 +432,22 @@ def get_assigned_deliveries(
                 "picked_up_at": r["picked_up_at"],
                 "delivered_at": r["delivered_at"],
                 "delivery_note": r["delivery_note"],
+                "loaded_quantity_kg": (
+                    float(r["loaded_quantity_kg"])
+                    if r["loaded_quantity_kg"] is not None
+                    else None
+                ),
+                "loaded_evidence_ref": r["loaded_evidence_ref"],
+                "received_quantity_kg": (
+                    float(r["received_quantity_kg"])
+                    if r["received_quantity_kg"] is not None
+                    else None
+                ),
+                "settled_quantity_kg": (
+                    float(r["settled_quantity_kg"])
+                    if r["settled_quantity_kg"] is not None
+                    else None
+                ),
                 "temperature_summary": temp_summary,
                 "delivery_fee_pkr": (
                     float(r["delivery_fee_pkr"])
@@ -467,7 +495,11 @@ def get_delivery_detail(
                d.assigned_at,
                d.picked_up_at,
                d.delivered_at,
-               d.delivery_note
+               d.delivery_note,
+               d.loaded_quantity_kg,
+               d.loaded_evidence_ref,
+               o.received_quantity_kg,
+               o.settled_quantity_kg
           FROM orders o
           JOIN deliveries d ON d.order_id = o.id
           JOIN transporters t ON d.transporter_id = t.id
@@ -532,6 +564,22 @@ def get_delivery_detail(
         "picked_up_at": row["picked_up_at"],
         "delivered_at": row["delivered_at"],
         "delivery_note": row["delivery_note"],
+        "loaded_quantity_kg": (
+            float(row["loaded_quantity_kg"])
+            if row["loaded_quantity_kg"] is not None
+            else None
+        ),
+        "loaded_evidence_ref": row["loaded_evidence_ref"],
+        "received_quantity_kg": (
+            float(row["received_quantity_kg"])
+            if row["received_quantity_kg"] is not None
+            else None
+        ),
+        "settled_quantity_kg": (
+            float(row["settled_quantity_kg"])
+            if row["settled_quantity_kg"] is not None
+            else None
+        ),
         "temperature_summary": temp_summary,
     }
 
@@ -649,12 +697,14 @@ def confirm_pickup(
     conn: sqlite3.Connection,
     order_id: int,
     user_id: int,
+    loaded_quantity_kg: Any = None,
+    loaded_evidence_ref: Any = None,
 ) -> dict[str, Any]:
     """
     Atomically transition claimed order + listing + delivery upon pickup:
       orders.order_status: Escrow_Funded -> In_Transit
       listings.status:     Sold          -> In Transit
-      deliveries.status:   Assigned      -> Picked_Up (picked_up_at recorded)
+      deliveries.status:   Assigned      -> Picked_Up (picked_up_at + optional loaded quantity recorded)
     """
     def _tx() -> dict[str, Any]:
         order_row, delivery_row = _fetch_owned_order_and_delivery(
@@ -662,6 +712,23 @@ def confirm_pickup(
         )
         if order_row["order_status"] != "Escrow_Funded" or delivery_row["status"] != "Assigned":
             raise InvalidPickupStateError()
+
+        cleaned_qty: float | None = None
+        if loaded_quantity_kg is not None:
+            if (
+                isinstance(loaded_quantity_kg, bool)
+                or not isinstance(loaded_quantity_kg, (int, float))
+                or not math.isfinite(float(loaded_quantity_kg))
+                or float(loaded_quantity_kg) <= 0.0
+            ):
+                raise InvalidLoadedQuantityError()
+            cleaned_qty = float(loaded_quantity_kg)
+
+        cleaned_ref: str | None = (
+            loaded_evidence_ref.strip() or None
+            if isinstance(loaded_evidence_ref, str)
+            else None
+        )
 
         now_iso = _format_iso(_utcnow())
         conn.execute(
@@ -673,14 +740,24 @@ def confirm_pickup(
             (int(order_row["listing_id"]),),
         )
         conn.execute(
-            "UPDATE deliveries SET status = 'Picked_Up', picked_up_at = ?, updated_at = ? WHERE id = ?",
-            (now_iso, now_iso, int(delivery_row["id"])),
+            """
+            UPDATE deliveries
+               SET status = 'Picked_Up',
+                   picked_up_at = ?,
+                   loaded_quantity_kg = ?,
+                   loaded_evidence_ref = ?,
+                   updated_at = ?
+             WHERE id = ?
+            """,
+            (now_iso, cleaned_qty, cleaned_ref, now_iso, int(delivery_row["id"])),
         )
 
         return {
             "order_id": int(order_row["id"]),
             "order_status": "In_Transit",
             "picked_up_at": now_iso,
+            "loaded_quantity_kg": cleaned_qty,
+            "loaded_evidence_ref": cleaned_ref,
         }
 
     return _run_in_immediate_tx(conn, _tx)

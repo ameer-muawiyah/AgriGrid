@@ -83,6 +83,9 @@ const orderActionModalAlert = document.getElementById('orderActionModalAlert');
 const orderActionModalMessage = document.getElementById('orderActionModalMessage');
 const deliveryNoteWrap = document.getElementById('deliveryNoteWrap');
 const deliveryNoteInput = document.getElementById('deliveryNoteInput');
+const pickupQuantityWrap = document.getElementById('pickupQuantityWrap');
+const pickupLoadedQuantityInput = document.getElementById('pickupLoadedQuantityInput');
+const pickupLoadedEvidenceInput = document.getElementById('pickupLoadedEvidenceInput');
 const closeOrderActionModalBtn = document.getElementById('closeOrderActionModalBtn');
 const cancelOrderActionBtn = document.getElementById('cancelOrderActionBtn');
 const confirmOrderActionBtn = document.getElementById('confirmOrderActionBtn');
@@ -101,6 +104,7 @@ let activeDetailMapInstance = null;
 
 let pendingActionHandler = null;
 let actionHasDeliveryNote = false;
+let actionHasPickupQuantity = false;
 let isActionSubmitting = false;
 
 // =========================================================================
@@ -230,6 +234,9 @@ function closeOrderActionModal() {
   }
   if (deliveryNoteWrap) deliveryNoteWrap.classList.add('hidden');
   if (deliveryNoteInput) deliveryNoteInput.value = '';
+  if (pickupQuantityWrap) pickupQuantityWrap.classList.add('hidden');
+  if (pickupLoadedQuantityInput) pickupLoadedQuantityInput.value = '';
+  if (pickupLoadedEvidenceInput) pickupLoadedEvidenceInput.value = '';
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = 'Confirm';
@@ -237,13 +244,15 @@ function closeOrderActionModal() {
   }
   pendingActionHandler = null;
   actionHasDeliveryNote = false;
+  actionHasPickupQuantity = false;
   isActionSubmitting = false;
 }
 
-function openOrderActionModal({ title, message, showDeliveryNote = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+function openOrderActionModal({ title, message, showDeliveryNote = false, showPickupQuantity = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
   if (!orderActionModal) return;
   pendingActionHandler = onAction;
   actionHasDeliveryNote = showDeliveryNote;
+  actionHasPickupQuantity = showPickupQuantity;
   isActionSubmitting = false;
 
   if (orderActionModalTitle) orderActionModalTitle.textContent = title;
@@ -258,6 +267,15 @@ function openOrderActionModal({ title, message, showDeliveryNote = false, confir
   if (deliveryNoteInput) {
     deliveryNoteInput.value = '';
   }
+  if (pickupQuantityWrap) {
+    pickupQuantityWrap.classList.toggle('hidden', !showPickupQuantity);
+  }
+  if (pickupLoadedQuantityInput) {
+    pickupLoadedQuantityInput.value = '';
+  }
+  if (pickupLoadedEvidenceInput) {
+    pickupLoadedEvidenceInput.value = '';
+  }
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = confirmLabel;
@@ -267,6 +285,8 @@ function openOrderActionModal({ title, message, showDeliveryNote = false, confir
   orderActionModal.classList.remove('hidden');
   if (showDeliveryNote && deliveryNoteInput) {
     deliveryNoteInput.focus();
+  } else if (showPickupQuantity && pickupLoadedQuantityInput) {
+    pickupLoadedQuantityInput.focus();
   } else if (confirmOrderActionBtn) {
     confirmOrderActionBtn.focus();
   }
@@ -288,6 +308,25 @@ async function submitOrderActionModal() {
     }
   }
 
+  const pickupFields = { loadedQuantityKg: null, loadedEvidenceRef: '' };
+  if (actionHasPickupQuantity) {
+    const rawQty = pickupLoadedQuantityInput ? pickupLoadedQuantityInput.value.trim() : '';
+    const rawRef = pickupLoadedEvidenceInput ? pickupLoadedEvidenceInput.value.trim() : '';
+    if (rawQty !== '') {
+      const parsed = Number(rawQty);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        if (orderActionModalAlert) {
+          orderActionModalAlert.textContent = 'Loaded quantity must be a valid amount.';
+          orderActionModalAlert.classList.remove('hidden');
+        }
+        if (pickupLoadedQuantityInput) pickupLoadedQuantityInput.focus();
+        return;
+      }
+      pickupFields.loadedQuantityKg = parsed;
+    }
+    pickupFields.loadedEvidenceRef = rawRef;
+  }
+
   const handler = pendingActionHandler;
   isActionSubmitting = true;
   if (confirmOrderActionBtn) {
@@ -296,7 +335,7 @@ async function submitOrderActionModal() {
   }
 
   try {
-    await handler(deliveryNote);
+    await handler(deliveryNote, pickupFields);
   } finally {
     closeOrderActionModal();
   }
@@ -591,14 +630,26 @@ function handleConfirmPickup(del) {
   openOrderActionModal({
     title: 'Confirm Pickup',
     message: `Confirm pickup for ${orderLabel} (${del.crop_name || 'Crop'})? Order status will transition to In Transit.`,
+    showPickupQuantity: true,
     confirmLabel: 'Confirm Pickup',
     confirmClass: 'btn small',
-    onAction: async () => {
+    onAction: async (_note, pickupFields) => {
       try {
-        const resp = await fetch(`${API_BASE_URL}/logistics/orders/${orderId}/pickup`, {
+        const payload = {};
+        if (pickupFields && pickupFields.loadedQuantityKg !== null && pickupFields.loadedQuantityKg !== undefined) {
+          payload.loaded_quantity_kg = pickupFields.loadedQuantityKg;
+        }
+        if (pickupFields && pickupFields.loadedEvidenceRef) {
+          payload.loaded_evidence_ref = pickupFields.loadedEvidenceRef;
+        }
+        const fetchOpts = {
           method: 'POST',
           headers: getAuthHeaders()
-        });
+        };
+        if (Object.keys(payload).length > 0) {
+          fetchOpts.body = JSON.stringify(payload);
+        }
+        const resp = await fetch(`${API_BASE_URL}/logistics/orders/${orderId}/pickup`, fetchOpts);
         if (handleAuthFailure(resp.status)) return;
 
         const resData = await resp.json().catch(() => null);

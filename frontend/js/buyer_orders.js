@@ -103,6 +103,9 @@ let activeModalConfirmLabel = 'Confirm';
 let raiseFeeWrap = null;
 let raiseFeeInfoText = null;
 let raiseFeeInput = null;
+let activeModalShowsReceivedQty = false;
+const confirmReceivedQuantityWrap = document.getElementById('confirmReceivedQuantityWrap');
+const confirmReceivedQuantityInput = document.getElementById('confirmReceivedQuantityInput');
 
 function ensureOrderActionModalAlert() {
   if (!orderActionModal) return null;
@@ -440,8 +443,10 @@ function renderBuyerOrdersTable(orders) {
       </td>
       <td class="crop-name">${escapeHtml(farmName)}</td>
       <td>
-        <span class="cell-value">${Math.round(qty).toLocaleString('en-US')}</span>
-        <span class="cell-unit">kg</span>
+        <div>
+          <span class="cell-value">${Math.round(qty).toLocaleString('en-US')}</span>
+          <span class="cell-unit">kg</span>
+        </div>
       </td>
       <td class="cell-price">${formatPriceRs(pricePerKg)} / kg</td>
       <td class="cell-price" style="font-weight: 700;">${formatPriceRs(totalPkr)}</td>
@@ -488,6 +493,24 @@ function renderBuyerOrdersTable(orders) {
       breachBadge.textContent = 'Temp Breach';
       maxTempCell.appendChild(document.createElement('br'));
       maxTempCell.appendChild(breachBadge);
+    }
+
+    // Received & settled quantities detail line when recorded (Part B)
+    const qtyCell = tr.children[3];
+    if (qtyCell) {
+      const qtyParts = [];
+      if (order.received_quantity_kg !== null && order.received_quantity_kg !== undefined) {
+        qtyParts.push(`Received: ${Number(order.received_quantity_kg).toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`);
+      }
+      if (order.settled_quantity_kg !== null && order.settled_quantity_kg !== undefined) {
+        qtyParts.push(`Settled: ${Number(order.settled_quantity_kg).toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`);
+      }
+      if (qtyParts.length > 0) {
+        const qtyDetail = document.createElement('div');
+        qtyDetail.className = 'cell-batch';
+        qtyDetail.textContent = qtyParts.join(' · ');
+        qtyCell.appendChild(qtyDetail);
+      }
     }
 
     // Delivery Fee display inside Total (PKR) cell using textContent only
@@ -628,17 +651,27 @@ window.handleBuyerConfirmDelivery = function(orderId, orderNumber) {
     title: 'Confirm Delivery & Release Escrow',
     message: confirmMessage,
     warningMessage: initialWarning,
+    showReceivedQty: true,
     confirmLabel: 'Confirm',
     confirmClass: 'btn small',
     onAction: async () => {
       try {
-        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/confirm-delivery`, {
+        const rawQty = confirmReceivedQuantityInput ? confirmReceivedQuantityInput.value.trim() : '';
+        const fetchOpts = {
           method: 'POST',
           headers: getAuthHeaders()
-        });
+        };
+        if (rawQty !== '') {
+          fetchOpts.body = JSON.stringify({ received_quantity_kg: Number(rawQty) });
+        }
+        const resp = await fetch(`${API_BASE_URL}/orders/${orderId}/confirm-delivery`, fetchOpts);
         const resData = await resp.json().catch(() => null);
         if (resp.ok && resData && resData.success) {
-          showToast(resData.message || 'Delivery confirmed and escrow funds released to farmer.', 'success');
+          const isAutoDisputed = resData.data && resData.data.order_status === 'Disputed';
+          showToast(
+            resData.message || (isAutoDisputed ? 'Order placed in dispute for platform review.' : 'Delivery confirmed and escrow funds released to farmer.'),
+            isAutoDisputed ? 'error' : 'success'
+          );
           fetchBuyerOrders(currentBuyerOrdersPage);
         } else {
           const err = resData?.error || resData?.message || 'Failed to confirm delivery.';
@@ -695,6 +728,9 @@ function closeBuyerOrderActionModal() {
   if (raiseFeeWrap) raiseFeeWrap.classList.add('hidden');
   if (raiseFeeInfoText) raiseFeeInfoText.textContent = '';
   if (raiseFeeInput) raiseFeeInput.value = '';
+  if (confirmReceivedQuantityWrap) confirmReceivedQuantityWrap.classList.add('hidden');
+  if (confirmReceivedQuantityInput) confirmReceivedQuantityInput.value = '';
+  activeModalShowsReceivedQty = false;
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = 'Confirm';
@@ -704,12 +740,13 @@ function closeBuyerOrderActionModal() {
   isBuyerOrderActionSubmitting = false;
 }
 
-function openBuyerOrderActionModal({ title, message, warningMessage = '', showRaiseFee = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
+function openBuyerOrderActionModal({ title, message, warningMessage = '', showRaiseFee = false, showReceivedQty = false, confirmLabel = 'Confirm', confirmClass = 'btn small', onAction }) {
   if (!orderActionModal) return;
   activeModalSeq += 1;
   pendingBuyerOrderActionHandler = onAction;
   isBuyerOrderActionSubmitting = false;
   activeModalConfirmLabel = confirmLabel;
+  activeModalShowsReceivedQty = showReceivedQty;
 
   if (orderActionModalTitle) orderActionModalTitle.textContent = title;
   if (orderActionModalMessage) orderActionModalMessage.textContent = message;
@@ -733,6 +770,13 @@ function openBuyerOrderActionModal({ title, message, warningMessage = '', showRa
     raiseFeeInput.value = '';
   }
 
+  if (confirmReceivedQuantityWrap) {
+    confirmReceivedQuantityWrap.classList.toggle('hidden', !showReceivedQty);
+  }
+  if (confirmReceivedQuantityInput) {
+    confirmReceivedQuantityInput.value = '';
+  }
+
   if (confirmOrderActionBtn) {
     confirmOrderActionBtn.disabled = false;
     confirmOrderActionBtn.textContent = confirmLabel;
@@ -749,6 +793,22 @@ function openBuyerOrderActionModal({ title, message, warningMessage = '', showRa
 
 async function submitBuyerOrderActionModal() {
   if (isBuyerOrderActionSubmitting || typeof pendingBuyerOrderActionHandler !== 'function') return;
+
+  if (activeModalShowsReceivedQty && confirmReceivedQuantityInput) {
+    const rawQty = confirmReceivedQuantityInput.value.trim();
+    if (rawQty !== '') {
+      const parsedQty = Number(rawQty);
+      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+        const alertEl = ensureOrderActionModalAlert();
+        if (alertEl) {
+          alertEl.textContent = 'Received quantity must be a valid amount.';
+          alertEl.classList.remove('hidden');
+        }
+        confirmReceivedQuantityInput.focus();
+        return;
+      }
+    }
+  }
 
   const handler = pendingBuyerOrderActionHandler;
   isBuyerOrderActionSubmitting = true;

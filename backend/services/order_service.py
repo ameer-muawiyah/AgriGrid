@@ -18,10 +18,12 @@ Refreshes orders.updated_at on all transitions (PD-10).
 """
 
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal
+import math
 import sqlite3
 from typing import Any
 
-from services.escrow_service import release_escrow, refund_escrow
+from services.escrow_service import release_escrow, refund_escrow, settle_escrow_partial
 from services.payments_service import (
     DeliveryFeeBelowMinimumError,
     compute_delivery_fee_floor,
@@ -40,6 +42,7 @@ VALID_ORDER_STATUSES = {
     "Cancelled",
     "Disputed",
 }
+QUANTITY_TOLERANCE_PCT = 0.03
 
 
 # ---------------------------------------------------------------------------
@@ -87,6 +90,11 @@ class OrderNotFound(OrderError):
 class InvalidOrderStatus(OrderError):
     def __init__(self, message: str):
         super().__init__(message, 400)
+
+
+class InvalidReceivedQuantity(OrderError):
+    def __init__(self):
+        super().__init__("Received quantity must be a valid amount.", 400)
 
 
 def _utcnow_iso() -> str:
@@ -256,9 +264,18 @@ def create_order(
         raise
 
 
-def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: int) -> dict[str, Any]:
+def confirm_delivery(
+    conn: sqlite3.Connection,
+    order_id: int,
+    caller_buyer_id: int,
+    received_quantity_kg: Any = None,
+) -> dict[str, Any]:
     """
-    Confirm produce delivery and release escrow funds to farmer (Endpoint 6 / Diagram 4).
+    Confirm produce delivery and settle escrow funds to farmer (Endpoint 11 / FR-QTY-002..007).
+    When received_quantity_kg is omitted/None, executes the unchanged Increment 2-4 full release.
+    When provided, compares against recorded loaded_quantity_kg (or ordered_quantity_kg if NULL):
+      - Within +/-3% tolerance: settles pro-rata via settle_escrow_partial + releases whole fee.
+      - Outside +/-3% tolerance: records received_quantity_kg, transitions to Disputed & freezes both holdings.
     """
     conn.isolation_level = None
     cursor = conn.cursor()
@@ -267,9 +284,12 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
     try:
         cursor.execute("""
             SELECT o.id, o.order_number, o.buyer_id, o.farmer_id, o.order_status,
-                   o.delivered_at, e.held_amount_pkr, e.escrow_status
+                   o.delivered_at, o.ordered_quantity_kg, o.agreed_price_per_kg,
+                   e.held_amount_pkr, e.escrow_status,
+                   d.loaded_quantity_kg
               FROM orders o
               JOIN escrow_holdings e ON o.id = e.order_id
+              LEFT JOIN deliveries d ON d.order_id = o.id
              WHERE o.id = ?
         """, (order_id,))
         order = cursor.fetchone()
@@ -280,32 +300,120 @@ def confirm_delivery(conn: sqlite3.Connection, order_id: int, caller_buyer_id: i
         if order["order_status"] != "Delivered":
             raise InvalidOrderStatus("Order cannot be confirmed in current status.")
 
+        if received_quantity_kg is not None:
+            if (
+                isinstance(received_quantity_kg, bool)
+                or not isinstance(received_quantity_kg, (int, float))
+                or not math.isfinite(float(received_quantity_kg))
+                or float(received_quantity_kg) <= 0.0
+            ):
+                raise InvalidReceivedQuantity()
+
         now_str = _utcnow_iso()
 
-        # Update order status to Completed while preserving transporter delivered_at
+        if received_quantity_kg is None:
+            # Legacy compatibility path (FR-QTY-007)
+            cursor.execute("""
+                UPDATE orders
+                   SET order_status = 'Completed',
+                       updated_at = ?
+                 WHERE id = ?
+            """, (now_str, order_id))
+
+            release_res = release_escrow(conn, order_id, "buyer_confirmation")
+            fee_res = release_delivery_fee(conn, order_id, "buyer_confirmation")
+
+            conn.execute("COMMIT;")
+
+            return {
+                "order_id": order_id,
+                "order_number": order["order_number"],
+                "order_status": "Completed",
+                "escrow_status": "RELEASED",
+                "delivered_at": order["delivered_at"],
+                "received_quantity_kg": None,
+                "settled_quantity_kg": None,
+                "release_tx_ref": release_res["release_tx_ref"],
+                "delivery_fee_pkr": fee_res["delivery_fee_pkr"],
+                "fee_status": fee_res["fee_status"],
+                "fee_release_tx_ref": fee_res["fee_release_tx_ref"],
+            }
+
+        received_qty = float(received_quantity_kg)
+        ordered_qty = float(order["ordered_quantity_kg"])
+        agreed_price = float(order["agreed_price_per_kg"])
+        loaded_qty = (
+            float(order["loaded_quantity_kg"])
+            if order["loaded_quantity_kg"] is not None
+            else ordered_qty
+        )
+
+        deviation = abs(Decimal(str(received_qty)) - Decimal(str(loaded_qty))) / Decimal(str(loaded_qty))
+        within_tolerance = deviation <= Decimal(str(QUANTITY_TOLERANCE_PCT))
+
+        if within_tolerance:
+            settled_qty = min(received_qty, ordered_qty)
+            release_amount_pkr = round(settled_qty * agreed_price, 2)
+
+            settle_res = settle_escrow_partial(conn, order_id, release_amount_pkr, "buyer_confirmation")
+            fee_res = release_delivery_fee(conn, order_id, "buyer_confirmation")
+
+            cursor.execute("""
+                UPDATE orders
+                   SET order_status = 'Completed',
+                       received_quantity_kg = ?,
+                       settled_quantity_kg = ?,
+                       updated_at = ?
+                 WHERE id = ?
+            """, (received_qty, settled_qty, now_str, order_id))
+
+            conn.execute("COMMIT;")
+
+            return {
+                "order_id": order_id,
+                "order_number": order["order_number"],
+                "order_status": "Completed",
+                "escrow_status": "SETTLED",
+                "delivered_at": order["delivered_at"],
+                "received_quantity_kg": received_qty,
+                "settled_quantity_kg": settled_qty,
+                "released_amount_pkr": settle_res["released_amount_pkr"],
+                "refunded_amount_pkr": settle_res["refunded_amount_pkr"],
+                "release_tx_ref": settle_res["release_tx_ref"],
+                "refund_tx_ref": settle_res["refund_tx_ref"],
+                "delivery_fee_pkr": fee_res["delivery_fee_pkr"],
+                "fee_status": fee_res["fee_status"],
+                "fee_release_tx_ref": fee_res["fee_release_tx_ref"],
+            }
+
+        # Outside +/-3% tolerance: zero wallet movement, auto-dispute + freeze both holdings
         cursor.execute("""
             UPDATE orders
-               SET order_status = 'Completed',
+               SET order_status = 'Disputed',
+                   received_quantity_kg = ?,
                    updated_at = ?
              WHERE id = ?
-        """, (now_str, order_id))
+        """, (received_qty, now_str, order_id))
 
-        # Release escrow funds to farmer (FR-SET-004)
-        release_res = release_escrow(conn, order_id, "buyer_confirmation")
-        fee_res = release_delivery_fee(conn, order_id, "buyer_confirmation")
+        cursor.execute("""
+            UPDATE escrow_holdings
+               SET escrow_status = 'DISPUTED'
+             WHERE order_id = ?
+        """, (order_id,))
+
+        fee_freeze_res = freeze_delivery_fee(conn, order_id)
 
         conn.execute("COMMIT;")
 
         return {
             "order_id": order_id,
             "order_number": order["order_number"],
-            "order_status": "Completed",
-            "escrow_status": "RELEASED",
+            "order_status": "Disputed",
+            "escrow_status": "DISPUTED",
+            "fee_status": fee_freeze_res["fee_status"],
             "delivered_at": order["delivered_at"],
-            "release_tx_ref": release_res["release_tx_ref"],
-            "delivery_fee_pkr": fee_res["delivery_fee_pkr"],
-            "fee_status": fee_res["fee_status"],
-            "fee_release_tx_ref": fee_res["fee_release_tx_ref"],
+            "received_quantity_kg": received_qty,
+            "settled_quantity_kg": None,
         }
     except Exception:
         conn.execute("ROLLBACK;")
@@ -475,7 +583,11 @@ _ORDER_DELIVERY_SELECT_COLS = """
                       AND tr.temperature_c > o.max_temperature_celsius
                ) AS temperature_breach,
                dfh.held_amount_pkr AS delivery_fee_pkr,
-               dfh.fee_status AS fee_status"""
+               dfh.fee_status AS fee_status,
+               d.loaded_quantity_kg,
+               d.loaded_evidence_ref,
+               o.received_quantity_kg,
+               o.settled_quantity_kg"""
 
 _ORDER_DELIVERY_LEFT_JOINS = """
           LEFT JOIN deliveries d ON d.order_id = o.id

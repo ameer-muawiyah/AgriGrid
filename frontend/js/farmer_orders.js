@@ -512,6 +512,24 @@ function renderFarmerOrdersTable(orders) {
       maxTempCell.appendChild(breachBadge);
     }
 
+    // Received & settled quantities detail line when recorded (Part B)
+    const qtyCell = tr.children[3];
+    if (qtyCell) {
+      const qtyParts = [];
+      if (order.received_quantity_kg !== null && order.received_quantity_kg !== undefined) {
+        qtyParts.push(`Received: ${Number(order.received_quantity_kg).toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`);
+      }
+      if (order.settled_quantity_kg !== null && order.settled_quantity_kg !== undefined) {
+        qtyParts.push(`Settled: ${Number(order.settled_quantity_kg).toLocaleString('en-US', { maximumFractionDigits: 2 })} kg`);
+      }
+      if (qtyParts.length > 0) {
+        const qtyDetail = document.createElement('div');
+        qtyDetail.className = 'cell-batch';
+        qtyDetail.textContent = qtyParts.join(' · ');
+        qtyCell.appendChild(qtyDetail);
+      }
+    }
+
     // Increment 4 Phase 3: Delivery fee display inside Total (PKR) cell using textContent only
     const totalCell = tr.children[5];
     if (totalCell) {

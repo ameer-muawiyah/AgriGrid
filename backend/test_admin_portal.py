@@ -541,7 +541,7 @@ def tc_adm_05_adjudicate_non_disputed_rejected() -> None:
 
 
 def tc_adm_06_invalid_outcome_and_missing_reason() -> None:
-    """Invalid outcome (incl settle_at_quantity) -> 400; empty reason on adjudicate & suspend -> 400 pinned error."""
+    """Unknown outcome -> 400; settle_at_quantity without settled_quantity_kg -> 400; empty reason -> 400."""
     disp_guard_id = _create_order(
         crop_name="Potato", quantity_kg=500.0, price_per_kg=30.0, delivery_fee_pkr=3000.0, deliver=False, dispute=True
     )
@@ -549,7 +549,7 @@ def tc_adm_06_invalid_outcome_and_missing_reason() -> None:
     r_bad_out = requests.post(
         f"{API_BASE_URL}/admin/disputes/{disp_guard_id}/adjudicate",
         headers=_auth(_officer_token),
-        json={"outcome": "settle_at_quantity", "reason": "Not enabled in Part A"},
+        json={"outcome": "settle_at_quantity", "reason": "Missing settled_quantity_kg"},
     )
     r_unk_out = requests.post(
         f"{API_BASE_URL}/admin/disputes/{disp_guard_id}/adjudicate",
@@ -569,7 +569,7 @@ def tc_adm_06_invalid_outcome_and_missing_reason() -> None:
 
     ok = (
         r_bad_out.status_code == 400
-        and r_bad_out.json().get("error") == "Invalid adjudication outcome."
+        and r_bad_out.json().get("error") == "Received quantity must be a valid amount."
         and r_unk_out.status_code == 400
         and r_unk_out.json().get("error") == "Invalid adjudication outcome."
         and r_empty_adj.status_code == 400
@@ -579,7 +579,7 @@ def tc_adm_06_invalid_outcome_and_missing_reason() -> None:
     )
     _check(
         "TC-ADM-06",
-        "Invalid outcome -> 400 'Invalid adjudication outcome.'; blank reason -> 400 'A reason is required...'",
+        "Unknown outcome -> 400; settle_at_quantity without qty -> 400 'Received quantity...'; blank reason -> 400",
         ok,
         f"settle_at_qty={r_bad_out.status_code} unk={r_unk_out.status_code} adj_blank={r_empty_adj.status_code} susp_blank={r_empty_susp.status_code}",
     )

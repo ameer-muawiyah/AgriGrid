@@ -77,6 +77,7 @@ def adjudicate_dispute(order_id: int):
     payload = request.get_json(silent=True)
     outcome = payload.get("outcome") if isinstance(payload, dict) else None
     reason = payload.get("reason") if isinstance(payload, dict) else None
+    settled_quantity_kg = payload.get("settled_quantity_kg") if isinstance(payload, dict) else None
 
     try:
         result = admin_service.adjudicate_dispute(
@@ -85,6 +86,7 @@ def adjudicate_dispute(order_id: int):
             outcome=outcome,
             reason=reason,
             officer_user_id=g.user_id,
+            settled_quantity_kg=settled_quantity_kg,
         )
     except AdminError as exc:
         return jsonify({"success": False, "error": exc.message}), exc.status_code

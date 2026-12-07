@@ -17,19 +17,20 @@ Responsibilities
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
 from auth import VALID_ROLES, hash_password, validate_password_complexity
-from services.escrow_service import refund_escrow, release_escrow
+from services.escrow_service import refund_escrow, release_escrow, settle_escrow_partial
 from services.order_service import VALID_ORDER_STATUSES
 from services.payments_service import refund_delivery_fee, release_delivery_fee
 
 # ---------------------------------------------------------------------------
 # Constants & Pinned Strings (Contracts §2.4, §3)
 # ---------------------------------------------------------------------------
-VALID_ADJUDICATION_OUTCOMES: frozenset[str] = frozenset({"release", "refund"})
+VALID_ADJUDICATION_OUTCOMES: frozenset[str] = frozenset({"release", "refund", "settle_at_quantity"})
 VALID_DECISION_TYPES: frozenset[str] = frozenset(
     {"adjudication", "suspension", "reinstatement", "provisioning"}
 )
@@ -52,6 +53,7 @@ ERR_INVALID_ROLE = (
     "Invalid role. Must be one of: farmer, buyer, transporter, agronomist, compliance_officer."
 )
 ERR_DUPLICATE_USERNAME = "Username already exists."
+ERR_INVALID_RECEIVED_QUANTITY = "Received quantity must be a valid amount."
 
 DEFAULT_REINSTATE_REASON = "Account reinstated by platform administrator."
 DEFAULT_PROVISION_REASON = "Provisioned named compliance_officer account."
@@ -264,16 +266,17 @@ def adjudicate_dispute(
     outcome: Any,
     reason: Any,
     officer_user_id: int,
+    settled_quantity_kg: Any = None,
 ) -> dict[str, Any]:
     """
-    Adjudicate a 'Disputed' order ('release' or 'refund') in one atomic
-    transaction alongside an append-only officer_decisions record.
-    Guard order: exists -> Disputed -> outcome valid -> reason present.
+    Adjudicate a 'Disputed' order ('release', 'refund', or 'settle_at_quantity')
+    in one atomic transaction alongside an append-only officer_decisions record.
+    Guard order: exists -> Disputed -> outcome valid -> reason present -> settled_quantity_kg valid.
     """
     def _tx() -> dict[str, Any]:
         row = conn.execute(
             """
-            SELECT o.id, o.order_number, o.order_status
+            SELECT o.id, o.order_number, o.order_status, o.ordered_quantity_kg, o.agreed_price_per_kg
               FROM orders o
              WHERE o.id = ?
             """,
@@ -283,6 +286,7 @@ def adjudicate_dispute(
             raise AdminError(ERR_ORDER_NOT_FOUND, 404)
 
         found_order_id, order_number, order_status = int(row[0]), row[1], row[2]
+        ordered_qty, agreed_price = float(row[3]), float(row[4])
         if order_status != "Disputed":
             raise AdminError(ERR_NOT_DISPUTED, 400)
 
@@ -290,6 +294,20 @@ def adjudicate_dispute(
             raise AdminError(ERR_INVALID_OUTCOME, 400)
 
         clean_reason = _require_non_empty_reason(reason)
+
+        dec_settled_qty: float | None = None
+        if outcome == "settle_at_quantity":
+            if (
+                settled_quantity_kg is None
+                or isinstance(settled_quantity_kg, bool)
+                or not isinstance(settled_quantity_kg, (int, float))
+                or not math.isfinite(float(settled_quantity_kg))
+                or float(settled_quantity_kg) <= 0.0
+                or float(settled_quantity_kg) > ordered_qty
+            ):
+                raise AdminError(ERR_INVALID_RECEIVED_QUANTITY, 400)
+            dec_settled_qty = float(settled_quantity_kg)
+
         now_ts = _utcnow_iso()
 
         if outcome == "release":
@@ -305,7 +323,7 @@ def adjudicate_dispute(
             refund_tx_ref = None
             fee_release_tx_ref = fee_res["fee_release_tx_ref"]
             fee_refund_tx_ref = None
-        else:  # outcome == "refund"
+        elif outcome == "refund":
             escrow_res = refund_escrow(conn, found_order_id, "officer_adjudication")
             fee_res = refund_delivery_fee(
                 conn, found_order_id, trigger="officer_adjudication"
@@ -318,16 +336,44 @@ def adjudicate_dispute(
             refund_tx_ref = escrow_res["release_tx_ref"]
             fee_release_tx_ref = None
             fee_refund_tx_ref = fee_res["fee_release_tx_ref"]
+        else:  # outcome == "settle_at_quantity"
+            release_amount_pkr = round(float(dec_settled_qty) * agreed_price, 2)
+            escrow_res = settle_escrow_partial(
+                conn, found_order_id, release_amount_pkr, "officer_adjudication"
+            )
+            fee_res = release_delivery_fee(
+                conn, found_order_id, trigger="officer_adjudication"
+            )
+            new_order_status = "Completed"
+            escrow_status_out = "SETTLED"
+            released_amount_pkr = float(escrow_res["released_amount_pkr"])
+            refunded_amount_pkr = float(escrow_res["refunded_amount_pkr"])
+            release_tx_ref = escrow_res["release_tx_ref"]
+            refund_tx_ref = escrow_res["refund_tx_ref"]
+            fee_release_tx_ref = fee_res["fee_release_tx_ref"]
+            fee_refund_tx_ref = None
 
-        conn.execute(
-            """
-            UPDATE orders
-               SET order_status = ?,
-                   updated_at = ?
-             WHERE id = ?
-            """,
-            (new_order_status, now_ts, found_order_id),
-        )
+        if outcome == "settle_at_quantity":
+            conn.execute(
+                """
+                UPDATE orders
+                   SET order_status = ?,
+                       settled_quantity_kg = ?,
+                       updated_at = ?
+                 WHERE id = ?
+                """,
+                (new_order_status, dec_settled_qty, now_ts, found_order_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE orders
+                   SET order_status = ?,
+                       updated_at = ?
+                 WHERE id = ?
+                """,
+                (new_order_status, now_ts, found_order_id),
+            )
 
         decision = _record_decision(
             conn=conn,
@@ -338,7 +384,7 @@ def adjudicate_dispute(
             outcome=outcome,
             reason=clean_reason,
             created_at=now_ts,
-            settled_quantity_kg=None,
+            settled_quantity_kg=dec_settled_qty,
         )
 
         return {
@@ -346,7 +392,7 @@ def adjudicate_dispute(
             "order_number": order_number,
             "order_status": new_order_status,
             "escrow_status": escrow_status_out,
-            "settled_quantity_kg": None,
+            "settled_quantity_kg": dec_settled_qty,
             "released_amount_pkr": released_amount_pkr,
             "refunded_amount_pkr": refunded_amount_pkr,
             "release_tx_ref": release_tx_ref,

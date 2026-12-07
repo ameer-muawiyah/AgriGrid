@@ -189,16 +189,26 @@ def confirm_delivery(order_id: int):
     if g.role != "buyer":
         return jsonify({"success": False, "error": "Access denied."}), 403
 
+    payload = request.get_json(silent=True)
+    received_quantity_kg = payload.get("received_quantity_kg") if isinstance(payload, dict) else None
+
     db = _get_db()
     try:
         result = order_service.confirm_delivery(
             conn=db,
             order_id=order_id,
             caller_buyer_id=g.buyer_id,
+            received_quantity_kg=received_quantity_kg,
+        )
+        msg = (
+            "Received quantity differs from the loaded quantity by more than the allowed tolerance. "
+            "The order has been placed in dispute for platform review."
+            if result.get("order_status") == "Disputed"
+            else "Delivery confirmed and escrow funds released to farmer."
         )
         return jsonify({
             "success": True,
-            "message": "Delivery confirmed and escrow funds released to farmer.",
+            "message": msg,
             "data": result,
         }), 200
     except OrderError as err:

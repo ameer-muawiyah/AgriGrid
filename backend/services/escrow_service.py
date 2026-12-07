@@ -15,8 +15,13 @@ Both functions execute strictly within the caller's active database transaction
 """
 
 from datetime import datetime, timezone
+import math
 import sqlite3
 from typing import Any
+
+
+class EscrowIntegrityError(ValueError):
+    """Integrity error raised when partial escrow conservation checks fail."""
 
 
 def _utcnow_iso() -> str:
@@ -179,3 +184,113 @@ def get_farmer_wallet_balance(farmer_id: int, conn: sqlite3.Connection | None = 
     finally:
         if should_close:
             db.close()
+
+
+def settle_escrow_partial(
+    conn: sqlite3.Connection,
+    order_id: int,
+    release_amount_pkr: float,
+    trigger: str,
+) -> dict[str, Any]:
+    """
+    Settle escrow pro-rata: release `release_amount_pkr` to the farmer and refund
+    `held_amount_pkr - release_amount_pkr` to the buyer in one caller transaction.
+    Enforces strict conservation (0 <= release_amount_pkr <= held_amount_pkr and
+    release + refund == held) before writing, else raises EscrowIntegrityError.
+    Must be called inside an active transaction.
+    """
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT o.farmer_id, o.buyer_id, e.held_amount_pkr, e.escrow_status
+          FROM orders o
+          JOIN escrow_holdings e ON o.id = e.order_id
+         WHERE o.id = ?
+        """,
+        (order_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise EscrowIntegrityError(
+            f"Order or escrow holding not found for order_id: {order_id}"
+        )
+
+    farmer_id = row[0]
+    buyer_id = row[1]
+    held_amount_pkr = round(float(row[2]), 2)
+
+    if isinstance(release_amount_pkr, bool) or not isinstance(release_amount_pkr, (int, float)):
+        raise EscrowIntegrityError("Release amount must be numeric.")
+    raw_rel = float(release_amount_pkr)
+    if not math.isfinite(raw_rel):
+        raise EscrowIntegrityError("Release amount must be finite.")
+
+    rel_amt = round(raw_rel, 2)
+    if rel_amt < 0.0 or rel_amt > held_amount_pkr:
+        raise EscrowIntegrityError(
+            f"Conservation violation for order_id {order_id}: release {rel_amt} outside [0, {held_amount_pkr}]."
+        )
+
+    refund_amt = round(held_amount_pkr - rel_amt, 2)
+    if refund_amt < 0.0 or round(rel_amt + refund_amt, 2) != held_amount_pkr:
+        raise EscrowIntegrityError(
+            f"Conservation violation for order_id {order_id}: {rel_amt} + {refund_amt} != {held_amount_pkr}."
+        )
+
+    now_ts = _utcnow_iso()
+    release_tx_ref = f"TRIGGER:{trigger};REF:TX-{order_id}-SETTLE"
+    refund_tx_ref = f"TRIGGER:{trigger};REF:TX-{order_id}-REFUND"
+
+    # Credit farmer wallet via upsert (mirrors release_escrow)
+    cursor.execute(
+        """
+        INSERT INTO farmer_wallets (farmer_id, balance_pkr, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(farmer_id) DO UPDATE SET
+            balance_pkr = round(balance_pkr + excluded.balance_pkr, 2),
+            updated_at = excluded.updated_at
+        """,
+        (farmer_id, rel_amt, now_ts),
+    )
+
+    # Refund buyer wallet shortfall when refund_amt > 0 (mirrors refund_escrow)
+    if refund_amt > 0.0:
+        cursor.execute(
+            """
+            UPDATE buyer_wallets
+               SET balance_pkr = round(balance_pkr + ?, 2),
+                   updated_at = ?
+             WHERE buyer_id = ?
+            """,
+            (refund_amt, now_ts, buyer_id),
+        )
+
+    # Transition escrow holding to SETTLED with settled timestamp and release ref
+    cursor.execute(
+        """
+        UPDATE escrow_holdings
+           SET escrow_status = 'SETTLED',
+               released_at = ?,
+               release_tx_ref = ?
+         WHERE order_id = ?
+        """,
+        (now_ts, release_tx_ref, order_id),
+    )
+
+    cursor.execute("SELECT balance_pkr FROM farmer_wallets WHERE farmer_id = ?", (farmer_id,))
+    f_row = cursor.fetchone()
+    farmer_new_balance_pkr = round(float(f_row[0]), 2) if f_row else rel_amt
+
+    cursor.execute("SELECT balance_pkr FROM buyer_wallets WHERE buyer_id = ?", (buyer_id,))
+    b_row = cursor.fetchone()
+    buyer_new_balance_pkr = round(float(b_row[0]), 2) if b_row else 0.0
+
+    return {
+        "released_amount_pkr": rel_amt,
+        "refunded_amount_pkr": refund_amt,
+        "release_tx_ref": release_tx_ref,
+        "refund_tx_ref": refund_tx_ref,
+        "farmer_new_balance_pkr": farmer_new_balance_pkr,
+        "buyer_new_balance_pkr": buyer_new_balance_pkr,
+    }

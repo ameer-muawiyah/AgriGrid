@@ -158,11 +158,17 @@ def confirm_pickup(order_id: int):
     if g.role != "transporter":
         return _deny_role()
 
+    payload = request.get_json(silent=True)
+    loaded_quantity_kg = payload.get("loaded_quantity_kg") if isinstance(payload, dict) else None
+    loaded_evidence_ref = payload.get("loaded_evidence_ref") if isinstance(payload, dict) else None
+
     try:
         result = logistics_service.confirm_pickup(
             current_app.get_db(),
             order_id=order_id,
             user_id=g.user_id,
+            loaded_quantity_kg=loaded_quantity_kg,
+            loaded_evidence_ref=loaded_evidence_ref,
         )
     except LogisticsError as exc:
         return jsonify({"success": False, "error": exc.message}), exc.status_code
