@@ -98,7 +98,7 @@ ALTER TABLE users ADD COLUMN suspended_at TEXT;
 ```
 
 #### Migration `009_delivered_quantity_settlement.sql` (Part B: Quantity Columns + `escrow_status` `'SETTLED'` Expansion)
-> **Note on `escrow_holdings` Table Recreation (Owner Ruling 2026-12-07):** `002_increment_2_marketplace_escrow_telemetry.sql:93` enforces `CHECK(escrow_status IN ('HELD', 'RELEASED', 'REFUNDED', 'DISPUTED'))`. Because Plan §7 specifies that `settle_escrow_partial` transitions the holding to `'SETTLED'`, Migration `009` adds `'SETTLED'` to that `CHECK` constraint via SQLite's standard 12-step table-recreation pattern while keeping column names, types, defaults, and foreign keys identical (`no column additions`).
+> **Note on `escrow_holdings` Table Recreation (Identified in Phase 0 Drafting; Ratified at Phase 0 Audit, 2026-12-07):** The `CHECK` constraint conflict (`002_increment_2_marketplace_escrow_telemetry.sql:93` enforces `CHECK(escrow_status IN ('HELD', 'RELEASED', 'REFUNDED', 'DISPUTED'))`, whereas Plan §7 specifies that `settle_escrow_partial` transitions the holding to `'SETTLED'`) was identified by the contracts author during Phase 0 drafting; the SQLite 12-step table-recreation approach expanding that `CHECK` constraint (while keeping column names, types, defaults, and foreign keys identical) was ratified by the owner at the Phase 0 audit (2026-12-07); and the DDL was executed clean by the auditor against a schema-v7 database, with pre-existing holding rows preserved and `PRAGMA foreign_key_check` clean.
 
 ```sql
 -- =============================================================================
@@ -107,7 +107,7 @@ ALTER TABLE users ADD COLUMN suspended_at TEXT;
 -- Module:     Increment 5 Part B — Delivered-Quantity Settlement
 -- Author:     Bareera Noor (Database Administrator)
 -- Date:       2026-12-07
--- Source:     AG-PLAN-INC5-001 v1.0 APPROVED (§6, §7) & Phase 0 Owner Ruling
+-- Source:     AG-PLAN-INC5-001 v1.0 APPROVED (§6, §7) & owner ratification at Phase 0 audit (2026-12-07)
 --
 -- Scope:      Add optional quantity/evidence columns on deliveries and orders,
 --             and expand escrow_holdings.escrow_status CHECK to include 'SETTLED'.
@@ -608,7 +608,7 @@ Extends `AG-API-INC4-001 §4.2` (`FR-QTY-002`–`007`).
 
 | # | Topic | Status | Resolution Applied in This Contract |
 |---|---|---|---|
-| **1** | **`escrow_holdings.escrow_status` `'SETTLED'` vs. Migration `002` `CHECK` Constraint** | **RESOLVED (Owner Ruling, 2026-12-07)** | `002_increment_2_marketplace_escrow_telemetry.sql:93` checks `('HELD', 'RELEASED', 'REFUNDED', 'DISPUTED')`. Per owner ruling on 2026-12-07, Migration `009` recreates `escrow_holdings` to include `'SETTLED'` in the `CHECK` constraint so `settle_escrow_partial` satisfies `Plan §7` (`holding -> SETTLED`) without changing any column definitions (`Plan §6`). Executed cleanly on a scratch SQLite DB copy (`fk_errors=[]`). |
+| **1** | **`escrow_holdings.escrow_status` `'SETTLED'` vs. Migration `002` `CHECK` Constraint** | **RESOLVED (identified in Phase 0 drafting; ratified by owner at Phase 0 audit, 2026-12-07)** | The conflict (`002_increment_2_marketplace_escrow_telemetry.sql:93` checks `('HELD', 'RELEASED', 'REFUNDED', 'DISPUTED')` while Plan §7 specifies `holding -> SETTLED`) was identified by the contracts author during Phase 0 drafting; the Migration `009` table-recreation approach expanding that `CHECK` constraint without altering any column definitions (`Plan §6`) was ratified by the owner at the Phase 0 audit (2026-12-07); and the DDL was executed clean by the auditor against a schema-v7 database, with pre-existing holding rows preserved and `PRAGMA foreign_key_check` clean. |
 
 ---
 

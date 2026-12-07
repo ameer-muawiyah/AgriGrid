@@ -96,7 +96,7 @@ The requirements in Sections 3 and 4 rest on the settled decisions in `Plan §2`
 | 2 | **B2B Buyer** | Active (Extended) | **Active (Extended)** | Existing checkout, fee raise, cancel, dispute, plus optional `received_quantity_kg` attestation at `confirm-delivery` (triggering within-tolerance pro-rata settlement or >3% auto-dispute). |
 | 3 | **Transporter** | Active (Extended) | **Active (Extended)** | Existing verified claim, pickup, delivery, cold-chain, wallet, plus optional `loaded_quantity_kg` and `loaded_evidence_ref` recording at pickup. |
 | 4 | **Farmer** | Active (Extended) | Active (Extended) | Existing crop, telemetry, forecast, and order tracking, viewing `received_quantity_kg` / `settled_quantity_kg` on order rows and receiving pro-rata settled amounts (`settled × price`) on tolerance/adjudicated settlements. |
-| 5 | **Agronomist** | Placeholder (Inc 5 target) | **Placeholder (Deferred to Inc 6)** | Deferred to Increment 6 by owner decision (2026-12-07); HTTP 403 and registration exclusion preserved unchanged. |
+| 5 | **Agronomist** | Placeholder (Inc 5 target) | **Placeholder (Deferred to Inc 6)** | Deferred to Increment 6 by owner decision (2026-12-07); self-registration as agronomist remains rejected with HTTP 400 and the pinned message `"This role is provisioned by the platform operator and cannot be self-registered."`, and no agronomist surface exists until Increment 6. |
 | 6 | **Public Consumer** | Not Implemented | Not Implemented | Public provenance storyboard deferred. |
 
 ### 2.2 Explicit Out-of-Scope Specifications
