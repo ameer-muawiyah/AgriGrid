@@ -1,0 +1,44 @@
+# Agri-Grid regression gate — runs the full 180-check gate on every PR.
+# Issue #3: .github/workflows/gate.yml
+# Gate: python backend/run_gate.py (15 suites, 180/180, schema v9).
+# The gate needs a scratch SQLite DB first: python backend/database/init_db.py
+# creates backend/database/agrigrid.db (git-ignored) and the runner tests
+# against a temp backup copy, so the live DB is never touched.
+
+name: Regression gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Full regression gate (180 checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Initialise scratch database
+        run: python backend/database/init_db.py
+
+      - name: Run the full regression gate
+        run: python backend/run_gate.py
