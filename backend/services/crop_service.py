@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    crop_service.py
 Module:  Crop Management Service Layer
 Version: 2.0  (Increment 2 — Core Data Engine & Demand Side)
-Author:  Hasnain Hamza (Lead Data Architect)
+Author:  Ameer Muawiyah (Core Backend Engineer)
 Date:    2026-11-14
 Source:  AG-PLAN-INC2-001 §4.2 & Phase 1 Build Package (Part B)
 

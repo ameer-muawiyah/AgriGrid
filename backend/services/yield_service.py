@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    yield_service.py
 Module:  Predictive Yield Engine Service Layer
 Version: 2.0  (Increment 2 — Intelligence Layer)
-Author:  Hasnain Hamza (Lead Data Architect) & Bareera Noor (Database Administrator)
+Author:  Ameer Muawiyah (Core Backend Engineer) & Bareera Noor (Database Administrator)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §4.2, §13 (Decision 5), Sequence Diagram 9,
          API Contracts Delta v1.2 §7.2, SRS (FR-YLD-*)

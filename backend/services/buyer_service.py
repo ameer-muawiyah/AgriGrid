@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    buyer_service.py
 Module:  Buyer Management Service Layer
 Version: 2.0  (Increment 2 — Core Data Engine & Demand Side)
-Author:  Hasnain Hamza (Lead Data Architect) & Bareera Noor (Database Administrator)
+Author:  Ameer Muawiyah (Core Backend Engineer) & Bareera Noor (Database Administrator)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §5 & Phase 2 Build Package (Part A) & AG-API-INC2-003 §4
 

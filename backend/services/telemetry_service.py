@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    telemetry_service.py
 Module:  Environmental Telemetry & Cache Service
 Version: 2.0  (Increment 2 — Intelligence Layer)
-Author:  Hasnain Hamza (Lead Data Architect) & Bareera Noor (Database Administrator)
+Author:  Ameer Muawiyah (Core Backend Engineer) & Bareera Noor (Database Administrator)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §2.1, §4.4, §13 (Decision 4), Sequence Diagram 8,
          API Contracts Delta v1.2 §7.1, SRS (FR-TEL-*, FR-CCH-*)

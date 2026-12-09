@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    app.py
 Module:  Flask Application Factory & Authentication Endpoints
 Version: 2.0  (Increment 2 - Phase 1: Service Layer & Startup Schema Check)
-Author:  Hasnain Hamza (Lead Data Architect)
+Author:  Ameer Muawiyah (Core Backend Engineer)
 Source:  AG-API-INC1-003 v1.0 Section 3 & 4 | AG-PLAN-INC2-001 §4.1, §4.2
 
 Endpoints (Run 2)

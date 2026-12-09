@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    orders.py
 Module:  Escrow Orders & Settlement Blueprint
 Version: 2.0  (Increment 2 — Escrow Orders & Settlement)
-Author:  Hasnain Hamza (Lead Data Architect)
+Author:  Ameer Muawiyah (Core Backend Engineer)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §5, Phase 3 Build Package, AG-API-INC2-003 §6 (Endpoints 5–10)
 

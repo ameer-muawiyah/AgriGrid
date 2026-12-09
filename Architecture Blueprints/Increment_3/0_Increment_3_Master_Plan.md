@@ -536,11 +536,11 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
   - *Deliverable:* The §5.2 DDL, applied via the existing migrator.
   - *Definition of Done:* Every statement in §5.2 executed against a scratch SQLite database with zero errors; `migrate.py` applies 001–005 on a clean database; schema version 5; `foreign_key_check` returns 0 violations; `init_db.py` seeds a transporter test account (username `ali_transporter`, password per the existing seed convention) the same way it seeds `tahir_farmer` / `sara_buyer`.
 - **Task 1.2: Logistics + Cold-Chain Services (`backend/services/logistics_service.py`, `backend/services/coldchain_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* Pure business logic per §4.2; `BEGIN IMMEDIATE` transactions; breach flag as a pure function.
   - *Definition of Done:* Service functions callable in isolation; claim race proven by a concurrent-claim test (TC-LOG-03's second-claim leg, §10.2).
 - **Task 1.3: Logistics Blueprint Shell (`backend/logistics.py`, registration in `backend/app.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* Blueprint registered by the same importlib pattern as `yield_bp` / `ai_bp`; routes return 404/403 correctly before Phase 2 wires the service calls.
   - *Definition of Done:* `GET /api/logistics/jobs` with a transporter token returns 200 with the list envelope (empty on a fresh DB).
 - **Task 1.4: Phase 1 Regression Certification**
@@ -549,11 +549,11 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 
 ### Phase 2: Delivery Tracking & Transporter Console (Days 6–9)
 - **Task 2.1: Claim / Pickup / Deliver Endpoints (`backend/logistics.py` + `logistics_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* §6.1 endpoints with §4.3 transitions, listing mirror, and the §6.5 error strings verbatim.
   - *Definition of Done:* Full lifecycle executable by API calls: create order → claim → pickup → deliver; each step's status, timestamps, and listing status verified in the database.
 - **Task 2.2: Confirm / Dispute Precondition Changes (`backend/services/order_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* `confirm_delivery` requires `Delivered` and preserves `delivered_at`; `dispute_order` accepts `Delivered`; nothing else in the file changes (checkout, cancel, refund untouched — diff review must show exactly the two precondition hunks).
   - *Definition of Done:* The diff to `order_service.py` contains no change outside the two preconditions; `escrow_service.py` diff is empty.
 - **Task 2.3: Transporter Console (`frontend/transporter_dashboard.html`, `frontend/js/transporter.js`, `frontend/js/auth.js` routing)**
@@ -571,7 +571,7 @@ The 7 team members execute Increment 3 across five sequential phases adhering to
 
 ### Phase 3: Cold-Chain Logging & Breach Visibility (Days 10–11)
 - **Task 3.1: Temperature Endpoints (`backend/logistics.py` + `coldchain_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* §6.2 endpoints with −25…30 °C validation and append-only readings.
   - *Definition of Done:* Out-of-range reading rejected 400; reading by a non-assigned transporter rejected 404; breach computed correctly on both sides of the threshold.
 - **Task 3.2: Breach UI (transporter console, buyer/farmer orders pages)**

@@ -657,7 +657,7 @@ The 7 team members execute Increment 2 across four sequential phases adhering to
   - *Deliverable:* DDL altering `listings` and creating `buyers`, `orders`, `escrow_holdings`, `buyer_wallets`, `farmer_wallets`, `telemetry_cache`, `yield_forecasts`. Update `init_db.py` to seed `sara_buyer` with profile + wallet (`SIMULATED_BUYER_STARTING_BALANCE_PKR = 500000.00`) and `tahir_farmer` with wallet.
   - *Definition of Done:* `init_db.py` bootstraps cleanly; SQL queries confirm all 9 tables exist and seed accounts have linked profiles and wallets.
 - **Task 1.3: Crop Service Layer Extraction (`backend/services/crop_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* Extract pure business logic and queries from `crops.py` into `crop_service.py` (`auth.py` internals untouched).
   - *Definition of Done:* `backend/services/crop_service.py` operational; controller delegates to it; all 45 Increment 1 regression tests remain 100% green.
 - **Task 1.4: Phase 1 Regression Certification**
@@ -666,7 +666,7 @@ The 7 team members execute Increment 2 across four sequential phases adhering to
 
 ### Phase 2: Marketplace Catalog — Read Path (Days 4–6)
 - **Task 2.1: Marketplace API Blueprint (`marketplace.py`, `marketplace_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect) & Iqra Fayaz (API Designer)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer) & Iqra Fayaz (API Designer)
   - *Deliverable:* Implement `GET /api/marketplace/listings` with filtering, pagination, and anti-enumeration using the Increment 1 list envelope.
   - *Definition of Done:* Endpoint returns HTTP 200 with envelope `{ success: true, data: [...], page, limit, total }` and excludes unpriced or withdrawn listings.
 - **Task 2.2: Buyer Dashboard Presentation Layer (`buyer_dashboard.html`, `buyer.js`, `buyer.css`)**
@@ -680,11 +680,11 @@ The 7 team members execute Increment 2 across four sequential phases adhering to
 
 ### Phase 3: Orders, Digital Escrow & Wallet Simulation (Days 7–10)
 - **Task 3.1: Digital Escrow Service & Controller (`orders.py`, `escrow_service.py`)**
-  - *Owner:* Hasnain Hamza (Lead Data Architect) & Bareera Noor (DBA)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer) & Bareera Noor (DBA)
   - *Deliverable:* Atomic checkout transaction: deduct buyer wallet, create order, lock escrow, mark listing `Sold`. Implement cancellation and dispute endpoints.
   - *Definition of Done:* Tested via unit calls; insufficient balance rejects with 400; double-spending blocked via `BEGIN IMMEDIATE`.
 - **Task 3.2: Buyer Settlement & Quality Sign-Off**
-  - *Owner:* Hasnain Hamza (Lead Data Architect)
+  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
   - *Deliverable:* `POST /api/orders/<id>/confirm-delivery` invoking `release_escrow(order_id, 'buyer_confirmation')` and recording `orders.delivered_at`.
   - *Definition of Done:* Escrow funds transition to `RELEASED`; farmer wallet credited; order marked `Completed`.
 - **Task 3.3: Escrow Checkout UI & Farmer Sales Tab**
@@ -702,7 +702,7 @@ The 7 team members execute Increment 2 across four sequential phases adhering to
   - *Deliverable:* OpenWeatherMap and SoilGrids fetchers with 6-hour SQLite caching and deterministic offline fallback fixtures.
   - *Definition of Done:* Cache hit verified on duplicate coordinate query; offline mode delivers valid data without internet.
 - **Task 4.2: Algorithmic Predictive Yield Engine (`yield_service.py`, `yield.py`)**
-  - *Owner:* Ameer Muawiyah (Core Backend Engineer)
+  - *Owner:* Hasnain Hamza (Lead Data Architect)
   - *Deliverable:* Pure Python mathematical model taking crop parameters and telemetry to output harvest date, tonnage, and confidence score.
   - *Definition of Done:* Deterministic formula output validated against agronomic test benchmarks across all 8 supported crops.
 - **Task 4.3: Farmer Yield Prediction UI & Telemetry Badges**

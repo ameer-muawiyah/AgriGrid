@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    escrow_service.py
 Module:  Escrow Release & Refund Settlement Service
 Version: 2.0  (Increment 2 — Escrow Orders & Settlement)
-Author:  Hasnain Hamza (Lead Data Architect) & Bareera Noor (Database Administrator)
+Author:  Ameer Muawiyah (Core Backend Engineer) & Bareera Noor (Database Administrator)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §5, Pinned Decisions (PD-4, PD-5), SRS (FR-SET-004, FR-SET-006)
 
