@@ -5,7 +5,7 @@
 |---|---|
 | Project | Agri-Grid: Smart Agriculture & Food Security Ecosystem |
 | Increment | Increment 1 - Foundation and Farmer Dashboard |
-| Role | Ameer Muawiyah — Scrum Master + Lead Data Architect (Integration & Verification) |
+| Role | Ameer Muawiyah — Scrum Master + Core Backend Engineer (Integration & Verification) |
 | Report Date | 2026-10-13 |
 | Backend Command Verified | `python backend/app.py` |
 | Backend URL | `http://127.0.0.1:5000` |

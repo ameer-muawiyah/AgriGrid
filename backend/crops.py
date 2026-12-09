@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    crops.py
 Module:  Active Crop Management — Flask Blueprint Controller
 Version: 2.0  (Increment 2 — Core Data Engine & Demand Side)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-11-14
 Source:  AG-API-INC1-003 v1.0 Section 4 & 5 | AG-PLAN-INC2-001 §4.2
 

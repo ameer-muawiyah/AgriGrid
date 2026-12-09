@@ -7,7 +7,7 @@
 | **Document ID** | `AG-API-INC2-003` |
 | **Version** | 1.2 (Formal Deliverable — D-INC2-11 Amendment) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer — author of Increment 1 API Contracts) |
-| **Reviewed By** | Manahil Sohail (Lead Requirements Engineer) & Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Manahil Sohail (Lead Requirements Engineer) & Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-11-15 |
 | **Baseline Source** | `AG-SRS-INC2-001 v1.3`, `AG-SSD-INC2-002 v1.1`, `0_Increment_2_Master_Plan.md v1.1` |
 | **Increment 1 Base Reference** | `AG-API-INC1-003 v1.0` (`3_Farmer_API_Contracts.md`) |
@@ -1242,9 +1242,9 @@ Document ID: AG-API-INC2-003 v1.2
     Date:      2026-11-15
     Status:    TRACEABILITY CERTIFIED AGAINST SRS v1.3 & SSD v1.1
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

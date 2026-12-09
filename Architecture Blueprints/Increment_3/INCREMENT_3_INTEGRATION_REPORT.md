@@ -6,7 +6,7 @@
 | **Project** | Agri-Grid: Smart Agriculture & Food Security Ecosystem |
 | **Stage** | Increment 3 — Complete V-Model Integration & Final Certification (Task 4.4) |
 | **Base Commit Verified** | `8c4167b` |
-| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Lead Data Architect) |
+| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Core Backend Engineer) |
 | **Governing Documents** | `0_Increment_3_Master_Plan.md` (v1.0 + Amendment A1), `1_Increment_3_SRS_Addendum.md`, `2_Increment_3_Sequence_Diagrams.md`, `3_Increment_3_API_Contracts_Delta.md`, `4_Increment_3_Telemetry_Decision_Note.md` |
 | **Date** | 2026-12-06 |
 | **Overall Gate Status** | **PASS (148 / 148 tests across 12 suites via `python backend/run_gate.py`, Exit Code 0)** |
@@ -178,6 +178,6 @@ Date: ________________________
 Signature: ________________________
 
 **Lead Reviewer & Scrum Master:**  
-Name: Ameer Muawiyah (Scrum Master & Lead Data Architect)  
+Name: Ameer Muawiyah (Scrum Master & Core Backend Engineer)  
 Date: 2026-12-06  
 Signature: `[Signed & Approved: Ameer Muawiyah — 2026-12-06]`

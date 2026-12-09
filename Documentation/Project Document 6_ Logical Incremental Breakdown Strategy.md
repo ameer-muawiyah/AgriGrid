@@ -1,6 +1,6 @@
 # Master Document 6: Logical Incremental Breakdown Strategy
 **Project Name:** Agri-Grid: Smart Agriculture & Food Security Ecosystem
-**Project Lead:** Ameer Muawiyah (Project Manager & Lead Data Architect)
+**Project Lead:** Ameer Muawiyah (Project Manager & Core Backend Engineer)
 **Context:** Agile-Incremental Sequencing Strategy
 
 ## 1. Document Purpose

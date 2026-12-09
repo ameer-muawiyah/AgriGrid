@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    marketplace_service.py
 Module:  B2B Wholesale Produce Marketplace Service Layer
 Version: 2.0  (Increment 2 — Core Data Engine & Demand Side)
-Author:  Hasnain Hamza (Core Backend Engineer) & Bareera Noor (Database Administrator)
+Author:  Hasnain Hamza (Lead Data Architect) & Bareera Noor (Database Administrator)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §5, Phase 2 Build Package (Part B) & AG-API-INC2-003 §5
 

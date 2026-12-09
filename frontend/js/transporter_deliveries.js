@@ -1017,6 +1017,28 @@ function renderDeliveryDetailPanel(container, detail, tempData) {
       const marker = L.marker([lat, lng], { draggable: false }).addTo(activeDetailMapInstance);
       marker.bindPopup(document.createTextNode(detail.destination_warehouse || 'Destination Warehouse')).openPopup();
 
+      const hasPickupCoords = (
+        detail.listing_gps_latitude !== null &&
+        detail.listing_gps_latitude !== undefined &&
+        detail.listing_gps_latitude !== '' &&
+        detail.listing_gps_longitude !== null &&
+        detail.listing_gps_longitude !== undefined &&
+        detail.listing_gps_longitude !== '' &&
+        Number.isFinite(Number(detail.listing_gps_latitude)) &&
+        Number.isFinite(Number(detail.listing_gps_longitude))
+      );
+      if (hasPickupCoords) {
+        const pickupMarker = L.marker(
+          [Number(detail.listing_gps_latitude), Number(detail.listing_gps_longitude)],
+          { draggable: false }
+        ).addTo(activeDetailMapInstance);
+        pickupMarker.bindPopup(
+          document.createTextNode(`Pickup — ${detail.farmer_name || 'Farmer'} (${detail.crop_name || 'Crop'})`)
+        );
+        const group = L.featureGroup([marker, pickupMarker]);
+        activeDetailMapInstance.fitBounds(group.getBounds(), { padding: [30, 30] });
+      }
+
       requestAnimationFrame(() => {
         if (activeDetailMapInstance) activeDetailMapInstance.invalidateSize();
       });

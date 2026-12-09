@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SSD-INC4-002` |
 | **Version** | 1.0 (Increment 4 Sequence Diagrams — Phase 0 Deliverable) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-06 |
 | **Baseline Source** | `AG-PLAN-PAY-001 v1.0` (approved 2026-12-06), `AG-SRS-INC4-001 v1.0`, `AG-API-INC4-001 v1.0`, `4_Increment_4_Payments_Decision_Note.md` |
 | **Prior Reference** | `AG-SSD-INC1-002 v1.1`, `AG-SSD-INC2-002 v1.1`, `AG-SSD-INC3-002 v1.0` (`Documentation/Increment_3_Sequence_Diagrams.md`) |
@@ -371,9 +371,9 @@ Document ID: AG-SSD-INC4-002 v1.0
     Date:      2026-12-06
     Status:    DIAGRAMS COMPLETE — SUBMITTED FOR REVIEW
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

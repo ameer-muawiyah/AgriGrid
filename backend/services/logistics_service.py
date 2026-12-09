@@ -265,6 +265,8 @@ def get_open_jobs(
         SELECT o.id AS order_id,
                o.order_number,
                l.crop_name,
+               l.gps_latitude AS listing_gps_latitude,
+               l.gps_longitude AS listing_gps_longitude,
                o.ordered_quantity_kg,
                o.destination_warehouse,
                b.warehouse_gps_latitude,
@@ -305,6 +307,8 @@ def get_open_jobs(
                 if r["warehouse_gps_longitude"] is not None
                 else None
             ),
+            "listing_gps_latitude": float(r["listing_gps_latitude"]),
+            "listing_gps_longitude": float(r["listing_gps_longitude"]),
             "max_temperature_celsius": float(r["max_temperature_celsius"]),
             "farmer_name": r["farmer_name"],
             "created_at": r["created_at"],
@@ -361,6 +365,8 @@ def get_assigned_deliveries(
                o.id AS order_id,
                o.order_number,
                l.crop_name,
+               l.gps_latitude AS listing_gps_latitude,
+               l.gps_longitude AS listing_gps_longitude,
                o.ordered_quantity_kg,
                o.destination_warehouse,
                b.warehouse_gps_latitude,
@@ -424,6 +430,8 @@ def get_assigned_deliveries(
                     if r["warehouse_gps_longitude"] is not None
                     else None
                 ),
+                "listing_gps_latitude": float(r["listing_gps_latitude"]),
+                "listing_gps_longitude": float(r["listing_gps_longitude"]),
                 "max_temperature_celsius": max_temp,
                 "farmer_name": r["farmer_name"],
                 "order_status": r["order_status"],
@@ -488,6 +496,8 @@ def get_delivery_detail(
                t.user_id AS transporter_user_id,
                fu.username AS farmer_name,
                b.company_name AS buyer_company_name,
+               l.gps_latitude AS listing_gps_latitude,
+               l.gps_longitude AS listing_gps_longitude,
                o.destination_warehouse,
                b.warehouse_gps_latitude,
                b.warehouse_gps_longitude,
@@ -559,6 +569,8 @@ def get_delivery_detail(
             if row["warehouse_gps_longitude"] is not None
             else None
         ),
+        "listing_gps_latitude": float(row["listing_gps_latitude"]),
+        "listing_gps_longitude": float(row["listing_gps_longitude"]),
         "max_temperature_celsius": max_temp,
         "assigned_at": row["assigned_at"],
         "picked_up_at": row["picked_up_at"],

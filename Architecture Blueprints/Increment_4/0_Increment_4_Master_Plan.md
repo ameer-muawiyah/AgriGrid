@@ -6,7 +6,7 @@
 | **Project Name** | AgriGrid: Smart Agriculture & Food Security Ecosystem |
 | **Document ID** | `AG-PLAN-PAY-001` |
 | **Version** | 1.0 (APPROVED — owner rulings recorded in §13.2) |
-| **Prepared By** | Muse (draft for Ameer Muawiyah, Scrum Master + Lead Data Architect) |
+| **Prepared By** | Muse (draft for Ameer Muawiyah, Scrum Master + Core Backend Engineer) |
 | **Reviewed By** | Ameer Muawiyah (Scrum Master) — APPROVED 2026-12-06, with the recommended rulings on Q1–Q5 |
 | **Date** | 2026-12-06 |
 | **Target Stage** | Increment 4 — Transporter Payments (per the Q1 ruling, §13.2) |
@@ -393,11 +393,11 @@ Five phases over ~12 days, strictly sequential. Phase 0 produces paper only; no 
   - *Deliverable:* The §5.2 DDL, applied via the existing migrator.
   - *Definition of Done:* `migrate.py` applies 001–007 on a clean database and on a schema-6 database; schema version 7; `foreign_key_check` returns 0 violations; both new tables match §5.2 column-for-column.
 - **Task 1.2: Payments Service (`backend/services/payments_service.py`)**
-  - *Owner:* Hasnain Hamza (Core Backend Engineer)
+  - *Owner:* Hasnain Hamza (Lead Data Architect)
   - *Deliverable:* §4.2 in full: rate-card constants, haversine + floor computation, quote resolution, the four transaction-participating primitives, wallet get-or-create/balance, and the raise orchestrator.
   - *Definition of Done:* Service functions callable in isolation against a scratch DB: floor math matches §4.4 on worked examples (including the NULL-GPS fallback); release/refund/freeze on a missing holding return as no-ops; a second release of the same holding moves no money.
 - **Task 1.3: Transporter Wallet Endpoint (`backend/wallet.py`, registration in `backend/app.py`)**
-  - *Owner:* Hasnain Hamza (Core Backend Engineer)
+  - *Owner:* Hasnain Hamza (Lead Data Architect)
   - *Deliverable:* `GET /api/transporter/wallet` per §6.1 (transporter-only; get-or-create at 0.00).
   - *Definition of Done:* Transporter token → 200 `{"balance_pkr": 0.0}` on a fresh DB; farmer/buyer tokens → 403 `"Access denied."`; anon → 401.
 - **Task 1.4: Phase 1 Regression Certification**
@@ -406,11 +406,11 @@ Five phases over ~12 days, strictly sequential. Phase 0 produces paper only; no 
 
 ### Phase 2: Endpoints, Serializers & the TC-PAY Suite (Days 6–8)
 - **Task 2.1: Checkout & Lifecycle Fee Hooks (`backend/orders.py`, `backend/services/order_service.py`)**
-  - *Owner:* Hasnain Hamza (Core Backend Engineer)
+  - *Owner:* Hasnain Hamza (Lead Data Architect)
   - *Deliverable:* §6.1 quote + raise endpoints; §4.3 hooks in `create_order` / `confirm_delivery` / `cancel_order` / `dispute_order`; §6.4 error strings verbatim.
   - *Definition of Done:* Full fee lifecycle executable by API calls: quote → checkout with fee → claim → pickup → deliver → confirm, with both holdings, both wallet credits, and both transaction references verified in the database; below-floor checkout leaves no order, no holding, and no wallet change.
 - **Task 2.2: Serializer Keys (`order_service.py` constants; `logistics_service.py` lists)**
-  - *Owner:* Hasnain Hamza (Core Backend Engineer)
+  - *Owner:* Hasnain Hamza (Lead Data Architect)
   - *Deliverable:* §6.3 joins and projections on all four list payloads.
   - *Definition of Done:* A fee order shows identical `delivery_fee_pkr` / `fee_status` on the board, the assigned list, and both order lists; a legacy order shows `null` / `null` on all four.
 - **Task 2.3: Payments Test Suite (`backend/test_transporter_payments.py`, TC-PAY-01–10) + `run_gate.py`**

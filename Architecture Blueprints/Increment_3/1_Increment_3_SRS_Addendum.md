@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SRS-INC3-001` |
 | **Version** | 1.1 (Increment 3 SRS Addendum — Updated for Amendment A1 / D-INC3-02) |
 | **Prepared By** | Manahil Sohail (Requirements Engineer — RE Track Lead) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-05 |
 | **Governing Document** | Increment 3 Master Plan (`AG-PLAN-INC3-001 v1.0`) + Amendment A1 (Decision D-INC3-02, approved 2026-12-05) |
 | **Baseline Reference** | Increment 1 SRS (`AG-SRS-INC1-001 v1.1`), Increment 2 SRS Addendum (`AG-SRS-INC2-001 v1.3`), Phase 0 Telemetry Decision Note (`2026-12-05`) |
@@ -200,6 +200,6 @@ Per Plan §2.3 and §10.1, **zero new Non-Functional Requirements (NFRs)** are i
 | Role | Name | Status | Signature / Date |
 |---|---|---|---|
 | **Requirements Engineer** | Manahil Sohail | COMPLETE — SUBMITTED FOR REVIEW | M. Sohail (2026-12-05) |
-| **Scrum Master & Lead Data Architect** | Ameer Muawiyah | PENDING REVIEW & APPROVAL | __________________________________ |
+| **Scrum Master & Core Backend Engineer** | Ameer Muawiyah | PENDING REVIEW & APPROVAL | __________________________________ |
 
 *End of Increment 3 SRS Addendum — Document ID: AG-SRS-INC3-001 v1.1*

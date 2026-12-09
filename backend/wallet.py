@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    wallet.py
 Module:  Farmer Wallet Controller
 Version: 2.0  (Increment 2 — Settlement & Ledgers)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-11-16
 Source:  AG-PLAN-INC2-001, agrigrid-farmer-wallet-patch-package.md (PD-W1)
 

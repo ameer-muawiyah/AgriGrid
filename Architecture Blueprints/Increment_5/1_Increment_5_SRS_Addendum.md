@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SRS-INC5-001` |
 | **Version** | 1.0 (Increment 5 SRS Addendum — Phase 0 Deliverable) |
 | **Prepared By** | Manahil Sohail (Requirements Engineer — RE Track Lead) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-07 |
 | **Governing Document** | Increment 5 Master Plan (`AG-PLAN-INC5-001 v1.0`, approved 2026-12-07) |
 | **Baseline Reference** | Increment 1 SRS (`AG-SRS-INC1-001 v1.1`), Increment 2–4 SRS Addenda (`AG-SRS-INC2-001 v1.3`, `AG-SRS-INC3-001 v1.1`, `AG-SRS-INC4-001 v1.0`), Platform Admin Reframing Decision Note (`2026-12-06`), Delivered-Quantity Settlement Decision Note (`2026-12-07`) |
@@ -184,6 +184,6 @@ Per `Plan §1` and `§9`, **NO new Non-Functional Requirements (NFRs)** are intr
 | Role | Name | Status | Signature / Date |
 |---|---|---|---|
 | **Requirements Engineer** | Manahil Sohail | COMPLETE — SUBMITTED FOR REVIEW | M. Sohail (2026-12-07) |
-| **Scrum Master & Lead Data Architect** | Ameer Muawiyah | PENDING REVIEW & APPROVAL | __________________________________ |
+| **Scrum Master & Core Backend Engineer** | Ameer Muawiyah | PENDING REVIEW & APPROVAL | __________________________________ |
 
 *End of Increment 5 SRS Addendum — Document ID: AG-SRS-INC5-001 v1.0*

@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    test_ai_explainer.py
 Module:  AI Forecast Explainer Verification Suite (Branch: feature/ai-forecast-explainer)
 Version: 3.0  (Experimental AI Explanation Layer + Live SSE Streaming)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-12-05
 Source:  AgriGrid AI Forecast Explainer Spec (Part 1 §4–§5 & Part 3a §4–§5)
 

@@ -1,6 +1,6 @@
 # Master Document 7: Increment 1 Deep Dive - Foundation & Farmer Dashboard
 **Project Name:** Agri-Grid: Smart Agriculture & Food Security Ecosystem
-**Project Lead:** Ameer Muawiyah (Project Manager & Lead Data Architect)
+**Project Lead:** Ameer Muawiyah (Project Manager & Core Backend Engineer)
 **Context:** Detailed Step-by-Step Execution Plan for Increment 1
 
 ## 1. Increment Objective

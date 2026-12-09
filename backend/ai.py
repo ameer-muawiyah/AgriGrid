@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    ai.py
 Module:  AI Forecast Explainer Controller
 Version: 2.0  (Experimental Branch — AI Forecast Explainer)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-12-05
 Source:  AgriGrid AI Forecast Explainer Spec (§4.5, §4.6)
 

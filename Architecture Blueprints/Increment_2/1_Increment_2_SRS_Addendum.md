@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SRS-INC2-001` |
 | **Version** | 1.3 (SRS Addendum — D-INC2-11 Amendment) |
 | **Prepared By** | Manahil Sohail (Requirements Engineer — RE Track Lead) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-11-15 |
 | **Governing Document** | Increment 2 Master Plan v1.1 (`AG-PLAN-INC2-001`, approved 2026-11-13) |
 | **Baseline Reference** | Increment 1 SRS (`AG-SRS-INC1-001 v1.1`), API Contracts (`AG-API-INC1-003 v1.0`) |
@@ -88,8 +88,8 @@ Requirement identifiers follow the Increment 1 modular taxonomy:
 - `NFR-XXX`: Non-Functional Requirements (Performance, Security, Reliability, Usability)
 
 ### 1.3 Intended Audience
-- **Scrum Master & Lead Data Architect (Ameer Muawiyah)**: Review baseline alignment, verify state machine transitions, and decide open technical choices.
-- **Core Backend Engineer (Hasnain Hamza)**: Implement service layer abstractions, REST controllers, and atomic transactions.
+- **Scrum Master & Core Backend Engineer (Ameer Muawiyah)**: Implement service layer abstractions, REST controllers, and atomic transactions.
+- **Lead Data Architect (Hasnain Hamza)**: Review baseline alignment, verify state machine transitions, and decide open technical choices.
 - **Database Administrator (Bareera Noor)**: Author SQL migrations (`001`, `002`), migration runner, and table indices.
 - **UI/UX Designer (Manahil Zardad)**: Implement buyer dashboard (`buyer_dashboard.html`), checkout modals, and farmer pricing controls.
 - **API Designer (Iqra Fayaz)**: Validate request/response JSON schemas against contracts.
@@ -585,7 +585,7 @@ During baseline analysis and document alignment, the Requirements Agent identifi
 |---|---|---|---|
 | **v1.0** | 2026-11-14 | Manahil Sohail (Requirements Engineer) | Initial formal release of Increment 2 SRS Addendum (`AG-SRS-INC2-001`) covering FEAT-INC2-01 through FEAT-INC2-12, migration infrastructure, service extraction boundary, status state machine, telemetry caching, and ungrounded decision list. |
 | **v1.1** | 2026-11-14 | Manahil Sohail (Requirements Engineer) | Fact-check fix release: corrected status vocabulary in FR-TAX-003 (`backend/crops.py` alignment); aligned 403 vs 404 RBAC/ownership semantics in FR-SET-001, FR-SET-005, FR-STM-005 per NFR-SEC-002; aligned seed specs in FR-BYR-006, FR-WLT-002, FR-PRC-005 with Phase 1 build spec and migration 002 seed path; incorporated §10 determinations (D-INC2-07 through D-INC2-10 marked DECIDED) including full crop-code table in FR-PRC-003; corrected Plan Trace for `GET /api/wallets/me` in FR-WLT-005; aligned `order_number` scheme to deterministic `ORD-{YYYY}-{ORDER_ID:04d}` in FR-ORD-005; downgraded NFR-PERF-001/002/004 to SHOULD and replaced Locust with local timing assertions; corrected proof checks in FR-SRV-001, FR-SRV-004, FR-MIG-007; annotated marketplace 404 message in FR-MKT-007. |
-| **v1.2** | 2026-11-14 | Ameer Muawiyah (Lead Data Architect & Scrum Master) | Pre-Sequence Diagram Baseline Pass: added missing order retrieval requirements FR-ORD-008 (`GET /api/orders/buyer`) and FR-ORD-009 (`GET /api/orders/farmer`); refined FR-PRC-001 to resolve SQLite `ALTER TABLE ADD COLUMN UNIQUE` restriction via unique index; disambiguated telemetry cache key prefix in FR-CCH-002; recorded findings 6–8 in Section 11; approved and signed off for sequence diagrams. |
+| **v1.2** | 2026-11-14 | Ameer Muawiyah (Core Backend Engineer & Scrum Master) | Pre-Sequence Diagram Baseline Pass: added missing order retrieval requirements FR-ORD-008 (`GET /api/orders/buyer`) and FR-ORD-009 (`GET /api/orders/farmer`); refined FR-PRC-001 to resolve SQLite `ALTER TABLE ADD COLUMN UNIQUE` restriction via unique index; disambiguated telemetry cache key prefix in FR-CCH-002; recorded findings 6–8 in Section 11; approved and signed off for sequence diagrams. |
 | **v1.3** | 2026-11-15 | Manahil Sohail (Lead Requirements Engineer) | FR-BYR-002 amended and D-INC2-11 added per Scrum Master determination: buyer company fields are all-or-nothing, legacy all-absent payload shape accepted with empty profile strings and NULL GPS coordinates; no other requirement changed. |
 | **v1.3 Erratum** | 2026-11-15 | Manahil Sohail (RE) & Iqra Fayaz (Architect) | Corrected the FR-BYR-002 verification citation (TC-BYR-02 → TC-BYR-04) and annotated D-INC2-11 with its schema consequence (migration 003). No requirement text changed. Document version remains v1.3. |
 
@@ -605,9 +605,9 @@ Document ID: AG-SRS-INC2-001 v1.3
     Date:      2026-11-15
     Status:    AMENDMENT D-INC2-11 APPLIED — SUBMITTED FOR REVIEW
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

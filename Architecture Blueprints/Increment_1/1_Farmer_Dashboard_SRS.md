@@ -7,7 +7,7 @@
 | **Document ID**     | `AG-SRS-INC1-001`                                            |
 | **Version**         | 1.1                                                          |
 | **Prepared By**     | Manahil Sohail (Requirements Engineer)                      |
-| **Reviewed By**     | Ameer Muawiyah (Scrum Master + Lead Data Architect)          |
+| **Reviewed By**     | Ameer Muawiyah (Scrum Master + Core Backend Engineer)          |
 | **Date**            | 2026-10-11                                                   |
 | **Methodology**     | Agile-Incremental Hybrid with V-Model V&V                    |
 | **Source Documents** | Master Documents 1–7 (`./Documentation/`)                   |
@@ -595,7 +595,7 @@ This matrix maps each functional requirement back to its authoritative source do
 | Version | Date | Author | Changes |
 |---|---|---|---|
 | 1.0 | 2026-10-10 | Manahil Sohail | Initial SRS for Increment 1. Covers RBAC Login Gateway (FR-LGN-001 to FR-LGN-024) and Active Crop CRUD (FR-CRP-001 to FR-CRP-027). |
-| 1.1 | 2026-10-11 | Ameer Muawiyah (Scrum Master + Lead Data Architect) | Review pass. Fixed 4 critical blockers and 5 engineering gaps. Added: FR-LGN-018A (atomic farmer registration), §3.3 (JWT contract), FR-CRP-004A (crop taxonomy), FR-CRP-006A (temporal validation), FR-CRP-014A (GET /api/crops/{id}). Replaced hard DELETE with soft-delete pattern (is_deleted flag). Unified 403→404 for cross-tenant ownership checks. Added `is_deleted` column to Listings schema. Quantified all NFR-PERF benchmarks (p95, 50 concurrent users). Added pagination to GET /api/crops. |
+| 1.1 | 2026-10-11 | Ameer Muawiyah (Scrum Master + Core Backend Engineer) | Review pass. Fixed 4 critical blockers and 5 engineering gaps. Added: FR-LGN-018A (atomic farmer registration), §3.3 (JWT contract), FR-CRP-004A (crop taxonomy), FR-CRP-006A (temporal validation), FR-CRP-014A (GET /api/crops/{id}). Replaced hard DELETE with soft-delete pattern (is_deleted flag). Unified 403→404 for cross-tenant ownership checks. Added `is_deleted` column to Listings schema. Quantified all NFR-PERF benchmarks (p95, 50 concurrent users). Added pagination to GET /api/crops. |
 
 ---
 

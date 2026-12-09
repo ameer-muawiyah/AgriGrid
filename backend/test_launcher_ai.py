@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    test_launcher_ai.py
 Module:  Launcher AI Auto-Detection & Lifecycle Verification Suite (Part 4)
 Version: 1.0  (Branch: feature/ai-forecast-explainer)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-12-05
 Source:  AgriGrid AI Launcher Automation Prompt (Step 2 & Step 3)
 

@@ -7,7 +7,7 @@
 | **Document ID**     | `AG-SSD-INC1-002`                                                   |
 | **Version**         | 1.1                                                                 |
 | **Prepared By**     | Iqra Fayaz (Software Architect and API Designer)                    |
-| **Reviewed By**     | Ameer Muawiyah (Scrum Master + Lead Data Architect)                 |
+| **Reviewed By**     | Ameer Muawiyah (Scrum Master + Core Backend Engineer)                 |
 | **Date**            | 2026-10-11                                                          |
 | **Source Document** | `AG-SRS-INC1-001 v1.1` — `./Architecture_Blueprints/Increment_1/1_Farmer_Dashboard_SRS.md` |
 

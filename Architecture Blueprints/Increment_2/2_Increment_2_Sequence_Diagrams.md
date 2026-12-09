@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SSD-INC2-002` |
 | **Version** | 1.1 (Formal Deliverable — Fact-Check Fix Release) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer) & Manahil Sohail (Lead Requirements Engineer) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-11-14 |
 | **Baseline Source** | `AG-SRS-INC2-001 v1.2` & `AG-PLAN-INC2-001 v1.1` |
 | **Increment 1 Reference** | `AG-SSD-INC1-002 v1.1` (`2_Farmer_Sequence_Diagrams.md`) |
@@ -894,9 +894,9 @@ Document ID: AG-SSD-INC2-002 v1.1
     Date:      2026-11-14
     Status:    TRACEABILITY CERTIFIED AGAINST SRS v1.2
 
-[X] Scrum Master & Lead Data Architect:
+[X] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: A. Muawiyah (Verified against SRS v1.2, Plan v1.1 & Database DDL)
     Date:      2026-11-14
     Status:    FORMALLY APPROVED & PASS SIGNATURE GRANTED (GREEN LIGHT)

@@ -6,7 +6,7 @@
 | **Project** | Agri-Grid: Smart Agriculture & Food Security Ecosystem |
 | **Stage** | Increment 2 — Phase 1 (Days 1–3) |
 | **Track** | Task 1.4 Regression Certification & Part D Integration |
-| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Lead Data Architect) |
+| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Core Backend Engineer) |
 | **Governing Documents** | Phase 1 Build Package (Parts C + D), Increment 2 Master Plan v1.1 (§9, §10) |
 | **Date** | 2026-11-14 |
 | **Overall Status** | **PASS (10/10 Certification Checks Green, 45/45 Regression Tests Pass)** |
@@ -91,7 +91,7 @@ Phase 1 is certified complete and green across all verification dimensions. The 
 | Field | Value |
 |---|---|
 | **Stage** | Increment 2 — Phase 2 |
-| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Lead Data Architect) |
+| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Core Backend Engineer) |
 | **Governing Documents** | Increment 2 Master Plan v1.1; SRS Addendum v1.3 (AG-SRS-INC2-001); API Contracts Delta v1.2 (AG-API-INC2-003); Scrum Master Determination D-INC2-11 |
 | **Date** | 2026-11-15 |
 | **Overall Status** | **PASS (65/65 tests — 45 frozen Increment 1 regression + 20 marketplace suite, incl. TC-BYR-07)** |
@@ -107,7 +107,7 @@ Delivered and certified: buyer onboarding (atomic users + buyers + wallet creati
 | Field | Value |
 |---|---|
 | **Stage** | Increment 2 — Phase 3 |
-| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Lead Data Architect) |
+| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Core Backend Engineer) |
 | **Governing Documents** | Increment 2 Master Plan v1.1; SRS Addendum v1.3 (`AG-SRS-INC2-001`); API Contracts Delta v1.2 (`AG-API-INC2-003`); Scrum Master Determination D-INC2-11; Phase 3 Build Package (Endpoints 5–10) |
 | **Date** | 2026-11-15 |
 | **Overall Status** | **PASS (83/83 tests — 45 frozen Increment 1 regression + 20 Phase 2 marketplace suite + 18 Phase 3 escrow & orders suite)** |
@@ -238,7 +238,7 @@ Phase 3 is certified complete and green across all functional, architectural, an
 | Field | Value |
 |---|---|
 | **Stage** | Increment 2 — Phase 4 |
-| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Lead Data Architect) |
+| **Lead / QA** | Muhammad Hashir (QA & DevOps Engineer) & Ameer Muawiyah (Scrum Master & Core Backend Engineer) |
 | **Governing Documents** | Increment 2 Master Plan v1.1; SRS Addendum v1.3 (`AG-SRS-INC2-001`); API Contracts Delta v1.2 (`AG-API-INC2-003`); Phase 4 Build Package (PD-1..PD-12) |
 | **Date** | 2026-11-15 |
 | **Overall Status** | **PASS (94/94 tests — 45 frozen Increment 1 regression + 20 Phase 2 marketplace suite + 18 Phase 3 escrow suite + 11 Phase 4 yield & telemetry suite)** |
@@ -353,7 +353,7 @@ Date: 2026-11-15
 Signature: `[Certified: Muhammad Hashir — 2026-11-15]`
 
 **Lead Reviewer & Scrum Master:**  
-Name: Ameer Muawiyah (Scrum Master & Lead Data Architect)  
+Name: Ameer Muawiyah (Scrum Master & Core Backend Engineer)  
 Date: 2026-11-15  
 Signature: `[Signed & Approved: Ameer Muawiyah — 2026-11-15]`  
 
@@ -371,7 +371,7 @@ Signature: `[Signed & Approved: Ameer Muawiyah — 2026-11-15]`
 | **Governing Specifications** | `agrigrid-farmer-wallet-patch-package.md` (PD-W1–PD-W4)<br>`agrigrid-page-split-refactor-package.md` (PD-R1–PD-R7)<br>Increment 2 Master Plan v1.1, SRS Addendum v1.3, API Contracts Delta v1.2 |
 | **Date** | 2026-11-16 |
 | **Lead QA & DevOps Engineer** | Muhammad Hashir |
-| **Lead Architect & Scrum Master** | Ameer Muawiyah |
+| **Core Backend Engineer & Scrum Master** | Ameer Muawiyah |
 | **Overall Gate Status** | **PASS (98 / 98 tests passing, 100% green)** |
 
 ---
@@ -472,7 +472,7 @@ Date: 2026-11-16
 Signature: `[Certified: Muhammad Hashir — 2026-11-16]`
 
 **Lead Reviewer & Scrum Master:**  
-Name: Ameer Muawiyah (Scrum Master & Lead Data Architect)  
+Name: Ameer Muawiyah (Scrum Master & Core Backend Engineer)  
 Date: 2026-11-16  
 Signature: `[Signed & Approved: Ameer Muawiyah — 2026-11-16]`
 

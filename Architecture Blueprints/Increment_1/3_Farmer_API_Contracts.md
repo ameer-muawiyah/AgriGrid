@@ -7,7 +7,7 @@
 | **Document ID** | `AG-API-INC1-003` |
 | **Version** | 1.0 |
 | **Prepared By** | Iqra Fayaz (Software Architect and API Designer) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-10-12 |
 | **Source Documents** | `AG-SRS-INC1-001 v1.1` & `AG-SSD-INC1-002 v1.1` |
 | **Location** | `./Architecture_Blueprints/Increment_1/3_Farmer_API_Contracts.md` |

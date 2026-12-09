@@ -7,7 +7,7 @@
 | **Document ID** | `AG-SSD-INC5-002` |
 | **Version** | 1.0 (Increment 5 Architecture & Sequence Diagrams — Phase 0 Deliverable) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-07 |
 | **Baseline Source** | `AG-PLAN-INC5-001 v1.0` (approved 2026-12-07), `AG-SRS-INC5-001 v1.0`, `AG-API-INC5-001 v1.0`, `4_Increment_5_Platform_Admin_Decision_Note.md`, `5_Increment_5_Settlement_Decision_Note.md` |
 | **Prior Reference** | `AG-SSD-INC1-002 v1.1`, `AG-SSD-INC2-002 v1.1`, `AG-SSD-INC3-002 v1.0`, `AG-SSD-INC4-002 v1.0` (`Documentation/Increment_4_Sequence_Diagrams.md`) |
@@ -335,9 +335,9 @@ Document ID: AG-SSD-INC5-002 v1.0
     Date:      2026-12-07
     Status:    DIAGRAMS COMPLETE — SUBMITTED FOR REVIEW
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

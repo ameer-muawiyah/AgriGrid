@@ -7,7 +7,7 @@
 | **Document ID** | `AG-API-INC3-003` |
 | **Version** | 1.1 (Increment 3 API Contracts Delta — Updated for Amendment A1 / D-INC3-02) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer — author of Increment 1 & 2 API Contracts) & Manahil Sohail (RE Track Lead) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-05 |
 | **Baseline Source** | `AG-SRS-INC3-001 v1.1`, `0_Increment_3_Master_Plan.md v1.0` + `Amendment A1 (D-INC3-02)`, Phase 0 Telemetry Decision Note (`2026-12-05`) |
 | **Prior Baseline Reference** | `AG-API-INC1-003 v1.0` (`3_Farmer_API_Contracts.md`), `AG-API-INC2-003 v1.2` (`Increment_2_API_Contracts_Delta.md`) |
@@ -1257,9 +1257,9 @@ Document ID: AG-API-INC3-003 v1.1
     Date:      2026-12-05
     Status:    TRACEABILITY VERIFIED AGAINST AG-SRS-INC3-001 v1.1
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

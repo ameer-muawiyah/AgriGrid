@@ -7,7 +7,7 @@
 | **Document ID** | `AG-API-INC4-001` |
 | **Version** | 1.0 (Increment 4 API Contracts Delta — Phase 0 Deliverable) |
 | **Prepared By** | Iqra Fayaz (Software Architect & API Designer) & Manahil Sohail (Requirements Engineering Track Lead) |
-| **Reviewed By** | Ameer Muawiyah (Scrum Master + Lead Data Architect) |
+| **Reviewed By** | Ameer Muawiyah (Scrum Master + Core Backend Engineer) |
 | **Date** | 2026-12-06 |
 | **Baseline Source** | `AG-SRS-INC4-001 v1.0`, `AG-PLAN-PAY-001 v1.0`, `4_Increment_4_Payments_Decision_Note.md` |
 | **Prior Baseline Reference** | `AG-API-INC1-003 v1.0`, `AG-API-INC2-003 v1.2`, `AG-API-INC3-003 v1.1` (`Documentation/Increment_3_API_Contracts_Delta.md`) |
@@ -529,9 +529,9 @@ Document ID: AG-API-INC4-001 v1.0
     Date:      2026-12-06
     Status:    TRACEABILITY VERIFIED AGAINST AG-SRS-INC4-001 v1.0
 
-[ ] Scrum Master & Lead Data Architect:
+[ ] Scrum Master & Core Backend Engineer:
     Name:      Ameer Muawiyah
-    Role:      Project Manager, Scrum Master & Lead Data Architect
+    Role:      Project Manager, Scrum Master & Core Backend Engineer
     Signature: __________________________________
     Date:      __________________________________
     Status:    PENDING REVIEW & APPROVAL

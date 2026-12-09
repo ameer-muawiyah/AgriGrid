@@ -3,7 +3,7 @@ Agri-Grid: Smart Agriculture & Food Security Ecosystem
 File:    telemetry.py
 Module:  Environmental Telemetry Controller
 Version: 2.0  (Increment 2 — Intelligence Layer)
-Author:  Hasnain Hamza (Core Backend Engineer)
+Author:  Hasnain Hamza (Lead Data Architect)
 Date:    2026-11-15
 Source:  AG-PLAN-INC2-001 §6.3, API Contracts Delta v1.2 §7.1, Sequence Diagram 8
 
